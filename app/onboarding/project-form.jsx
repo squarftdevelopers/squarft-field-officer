@@ -1,3 +1,4 @@
+import OnboardingContacts from "../../components/OnboardingContacts";
 /* eslint-disable no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
@@ -236,6 +237,11 @@ export default function AddProject() {
     const existingProject = useSelector((state) => selectProjectById(state, leadProjectId));
     const scrollRef = useRef(null);
     const [step1Errors, setStep1Errors] = useState({});
+    useEffect(() => {
+        if (!Object.keys(step1Errors).length) return;
+        const timer = setTimeout(() => setStep1Errors({}), 4000);
+        return () => clearTimeout(timer);
+    }, [step1Errors]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [draftReady, setDraftReady] = useState(false);
     const [draftsVisible, setDraftsVisible] = useState(false);
@@ -283,10 +289,13 @@ export default function AddProject() {
                     pincode: existingProject.pincode || "",
                     latitude: existingProject.latitude ?? null,
                     longitude: existingProject.longitude ?? null,
-                    salesOfficerName: existingProject.contactPerson || "",
-                    salesOfficerContact: (existingProject.phoneNumber || "").replace(/^\+91/, ""),
+                    salesOfficerName: existingProject.salesOfficerName || "",
+                    salesOfficerContact: (existingProject.salesOfficerContact || "").replace(/^\+91/, ""),
                     responsiblePersonName: existingProject.responsiblePerson || "",
                     responsiblePersonContact: (existingProject.responsiblePhoneNumber || "").replace(/^\+91/, ""),
+                    contactPersonName: existingProject.contactPerson || "",
+                    contactPersonContact: (existingProject.phoneNumber || "").replace(/^\+91/, ""),
+                    otherNumber: existingProject.otherNumber || "",
                 }),
             );
 
@@ -378,10 +387,11 @@ export default function AddProject() {
                                     pincode: lead.pincode || "",
                                     latitude: lead.latitude ?? null,
                                     longitude: lead.longitude ?? null,
-                                    salesOfficerName: lead.contact_person || "",
-                                    salesOfficerContact: (lead.contact_number || lead.phoneNumber || "").replace(/^\+91/, ""),
+                                    contactPersonName: lead.contact_person || "",
+                                    contactPersonContact: (lead.contact_number || lead.phoneNumber || "").replace(/^\+91/, ""),
                                     responsiblePersonName: lead.responsible_person_name || "",
                                     responsiblePersonContact: (lead.responsible_person_contact || "").replace(/^\+91/, ""),
+                                    otherNumber: lead.other_number || "",
                                 }),
                             );
 
@@ -481,6 +491,11 @@ export default function AddProject() {
             errors.responsiblePersonContact = 'Enter a valid 10-digit contact number';
         }
 
+        if (!nameValidator(values.contactPersonName)) errors.contactPersonName = 'Enter contact person name';
+        if (!/^[0-9]{10}$/.test(values.contactPersonContact || '')) errors.contactPersonContact = 'Enter a valid 10-digit contact person number';
+        if (!values.builderVerifiedToken) errors.builderVerifiedToken = 'Verify the contact person number';
+        if (!values.responsibleVerifiedToken) errors.responsibleVerifiedToken = 'Verify the responsible person number';
+        if (values.contactPersonContact && values.contactPersonContact === values.responsiblePersonContact) errors.responsiblePersonContact = 'Use different numbers for contact and responsible persons';
         return { valid: Object.keys(errors).length === 0, errors };
     };
 
@@ -548,7 +563,10 @@ export default function AddProject() {
                 salesOfficerName: s1.sales_officer_name || '',
                 salesOfficerContact: s1.sales_officer_contact || '',
                 responsiblePersonName: s1.responsible_person_name || '',
-                responsiblePersonContact: s1.responsible_person_contact || '',
+                responsiblePersonContact: (s1.responsible_person_contact || '').replace(/^\+91/, ''),
+                contactPersonName: s1.contact_person || '',
+                contactPersonContact: (s1.contact_number || '').replace(/^\+91/, ''),
+                otherNumber: s1.other_number || '',
             }));
 
             // Step 2 — deduplicated property types from variants
@@ -1010,11 +1028,16 @@ export default function AddProject() {
                         sales_officer_contact: step1.salesOfficerContact,
                         responsible_person_name: step1.responsiblePersonName,
                         responsible_person_contact: step1.responsiblePersonContact,
+                        contact_person: step1.contactPersonName,
+                        contact_number: step1.contactPersonContact,
+                        builder_verified_token: step1.builderVerifiedToken,
+                        responsible_verified_token: step1.responsibleVerifiedToken,
                     });
                     await finishStep(2);
                 } catch (error) {
                     const msg = error.response?.data?.message || 'Failed to save basic details. Please try again.';
-                    setStep1Errors({ api: msg });
+                    if (/verification.*(missing|expired)|verify both/i.test(msg)) dispatch(updateStep1({ builderVerifiedToken: null, responsibleVerifiedToken: null, builderOtp: {}, responsibleOtp: {} }));
+                setStep1Errors({ api: msg });
                 } finally {
                     setIsSubmitting(false);
                 }
@@ -1035,6 +1058,10 @@ export default function AddProject() {
                     sales_officer_contact: step1.salesOfficerContact,
                     responsible_person_name: step1.responsiblePersonName,
                     responsible_person_contact: step1.responsiblePersonContact,
+                        contact_person: step1.contactPersonName,
+                        contact_number: step1.contactPersonContact,
+                        builder_verified_token: step1.builderVerifiedToken,
+                        responsible_verified_token: step1.responsibleVerifiedToken,
                     // Link to builder lead if form was opened from a lead
                     lead_id: leadProjectId || undefined,
                 });
@@ -1042,6 +1069,7 @@ export default function AddProject() {
                 await finishStep(2, res.data.data.project_id);
             } catch (error) {
                 const msg = error.response?.data?.message || "Failed to save project. Please try again.";
+                if (/verification.*(missing|expired)|verify both/i.test(msg)) dispatch(updateStep1({ builderVerifiedToken: null, responsibleVerifiedToken: null, builderOtp: {}, responsibleOtp: {} }));
                 setStep1Errors({ api: msg });
             } finally {
                 setIsSubmitting(false);
@@ -1071,6 +1099,7 @@ export default function AddProject() {
             } catch (error) {
                 console.error("Step 2 API error:", error);
                 const msg = error.response?.data?.message || "Failed to save property types. Please try again.";
+                if (/verification.*(missing|expired)|verify both/i.test(msg)) dispatch(updateStep1({ builderVerifiedToken: null, responsibleVerifiedToken: null, builderOtp: {}, responsibleOtp: {} }));
                 setStep1Errors({ api: msg });
             } finally {
                 setIsSubmitting(false);
@@ -1238,6 +1267,7 @@ export default function AddProject() {
             } catch (error) {
                 console.error("Step 3 API error:", error);
                 const msg = error.response?.data?.message || "Failed to save property details. Please try again.";
+                if (/verification.*(missing|expired)|verify both/i.test(msg)) dispatch(updateStep1({ builderVerifiedToken: null, responsibleVerifiedToken: null, builderOtp: {}, responsibleOtp: {} }));
                 setStep1Errors({ api: msg });
             } finally {
                 setIsSubmitting(false);
@@ -1303,7 +1333,8 @@ export default function AddProject() {
                 } catch (error) {
                     console.error("Step 4 API error:", error);
                     const msg = error.response?.data?.message || "Failed to save approvals. Please try again.";
-                    setStep1Errors({ api: msg });
+                    if (/verification.*(missing|expired)|verify both/i.test(msg)) dispatch(updateStep1({ builderVerifiedToken: null, responsibleVerifiedToken: null, builderOtp: {}, responsibleOtp: {} }));
+                setStep1Errors({ api: msg });
                 } finally {
                     setIsSubmitting(false);
                 }
@@ -1409,7 +1440,8 @@ export default function AddProject() {
                     console.error("Step 5 API error:", error);
                     // Non-blocking — proceed to step 6
                     const msg = error.response?.data?.message || "Failed to save finance details. Please try again.";
-                    setStep1Errors({ api: msg });
+                    if (/verification.*(missing|expired)|verify both/i.test(msg)) dispatch(updateStep1({ builderVerifiedToken: null, responsibleVerifiedToken: null, builderOtp: {}, responsibleOtp: {} }));
+                setStep1Errors({ api: msg });
                 } finally {
                     setIsSubmitting(false);
                 }
@@ -1498,6 +1530,7 @@ export default function AddProject() {
             } catch (error) {
                 console.error("Submit error:", error);
                 const msg = error.response?.data?.message || "Failed to submit project. Please try again.";
+                if (/verification.*(missing|expired)|verify both/i.test(msg)) dispatch(updateStep1({ builderVerifiedToken: null, responsibleVerifiedToken: null, builderOtp: {}, responsibleOtp: {} }));
                 setStep1Errors({ api: msg });
             } finally {
                 setIsSubmitting(false);
@@ -1507,7 +1540,8 @@ export default function AddProject() {
 
     const isNextDisabled = () => {
         if (currentStep === 1) {
-            return !validateStep1Fields(step1).valid;
+            // Let a tap explain missing fields; handleNext blocks invalid saves.
+            return false;
         }
 
         if (currentStep === 2) {
@@ -2111,45 +2145,9 @@ function Step1({ errors = {}, setErrors }) {
             </View>
             
 
-            {/* Responsible Person Section */}
-            <View>
-                <Text className="text-xs font-lato-bold text-black mb-1.5">Responsible person name</Text>
-                <Pressable onPress={() => respNameRef.current?.focus()} className="bg-white border border-gray-200 rounded-xl px-4 h-12 justify-center">
-                    <TextInput
-                        ref={respNameRef}
-                        className="text-[13px] text-gray-800 font-lato-medium"
-                        placeholder="Responsible person from acquisition"
-                        placeholderTextColor="#9CA3AF"
-                        value={step1.responsiblePersonName}
-                        onChangeText={(v) => updateField('responsiblePersonName', v)}
-                        autoCapitalize="words"
-                        style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
-                    />
-                </Pressable>
-                {errors.responsiblePersonName && (
-                    <Text className="text-[11px] text-red-500 mt-1">{errors.responsiblePersonName}</Text>
-                )}
-            </View>
+            <OnboardingContacts errors={errors} />
+            {step1.otherNumber ? <View><Text className="text-xs text-gray-500">3rd person we talked to</Text><Text className="text-sm text-gray-800">{step1.otherNumber}</Text></View> : null}
 
-            <View>
-                <Text className="text-xs font-lato-bold text-black mb-1.5">Contact No.</Text>
-                <Pressable onPress={() => respContactRef.current?.focus()} className="flex-row bg-white border border-gray-200 rounded-xl px-4 h-12 items-center">
-                    <TextInput
-                        ref={respContactRef}
-                        className="flex-1 text-[13px] text-gray-800 font-lato-medium"
-                        placeholder="Contact from acquisition"
-                        placeholderTextColor="#9CA3AF"
-                        keyboardType="phone-pad"
-                        value={step1.responsiblePersonContact}
-                        onChangeText={(v) => updateField('responsiblePersonContact', v.replace(/\D/g, '').slice(0, 10))}
-                        maxLength={10}
-                        style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
-                    />
-                </Pressable>
-                {errors.responsiblePersonContact && (
-                    <Text className="text-[11px] text-red-500 mt-1">{errors.responsiblePersonContact}</Text>
-                )}
-            </View>
         </View>
     );
 }

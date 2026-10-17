@@ -4,6 +4,12 @@ const initialState = {
     currentStep: 1,
     projectId: null, // set after API creates the draft
     step1: {
+        contactPersonName: '',
+        contactPersonContact: '',
+        builderVerifiedToken: null,
+        responsibleVerifiedToken: null,
+        builderOtp: {},
+        responsibleOtp: {},
         projectName: '',
         location: '',
         city: '',

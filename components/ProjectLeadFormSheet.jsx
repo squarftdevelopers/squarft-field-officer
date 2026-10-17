@@ -1,4 +1,6 @@
-﻿import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import useAcquisitionDraft from "../hooks/useAcquisitionDraft";
+import * as FileSystem from "expo-file-system/legacy";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import {
     RecordingPresets,
     requestRecordingPermissionsAsync,
@@ -11,10 +13,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
+    BackHandler,
     Alert,
     Dimensions,
     Image,
-    Modal,
     Platform,
     Pressable,
     ScrollView,
@@ -26,10 +28,10 @@ import {
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { addProject } from "../store/slices/projectsSlice";
 import { fetchDashboard } from "../store/slices/dashboardSlice";
-import { leadsAPI, projectMembersAPI } from "../services/api";
+import { leadsAPI } from "../services/api";
 import LocationMapPicker from "./LocationMapPicker";
 
 const { width } = Dimensions.get("window");
@@ -138,11 +140,7 @@ function resetLeadForm() {
     return {
         projectName: "",
         builderName: "",
-        contactPerson: "",
-        mobile: "",
-        existingDeveloperId: null,
-        responsiblePerson: "",
-        responsibleMobile: "",
+        otherNumber: "",
         city: "",
         area: "",
         colony: "",
@@ -362,89 +360,11 @@ function PriorityChip({ label, active, onPress }) {
 
 export default function ProjectLeadFormSheet({ onClose }) {
     const dispatch = useDispatch();
+    const draftAccount = useSelector((state) => state.auth.mobile);
     const [currentStep, setCurrentStep] = useState(0);
+    const [furthestStep, setFurthestStep] = useState(0);
     const [stepError, setStepError] = useState("");
     const [saving, setSaving] = useState(false);
-    const [searchModalVisible, setSearchModalVisible] = useState(false);
-    const [searchQuery, setSearchQuery] = useState("");
-    const [searchResults, setSearchResults] = useState([]);
-    const [developerAccounts, setDeveloperAccounts] = useState([]);
-    const [searching, setSearching] = useState(false);
-    const [otpState, setOtpState] = useState({ builder: {}, responsible: {} });
-    const [responsibleAccount, setResponsibleAccount] = useState(null);
-    const responsibleLookupId = useRef(0);
-
-    const sendContactOtp = async (kind, phone) => {
-        if (!/^\d{10}$/.test(String(phone || "").replace(/\D/g, "").slice(-10))) {
-            Alert.alert("Invalid number", "Enter a valid 10-digit mobile number.");
-            return;
-        }
-        try {
-            setOtpState((s) => ({ ...s, [kind]: { ...s[kind], loading: true } }));
-            const result = await leadsAPI.sendContactOtp(phone);
-            setOtpState((s) => ({ ...s, [kind]: { otpToken: result.otp_token, code: "", sent: true, verifiedToken: null, loading: false } }));
-        } catch (error) {
-            setOtpState((s) => ({ ...s, [kind]: { ...s[kind], loading: false } }));
-            Alert.alert("OTP failed", error?.response?.data?.message || "Could not send OTP.");
-        }
-    };
-
-    const verifyContactOtp = async (kind) => {
-        const state = otpState[kind];
-        try {
-            setOtpState((s) => ({ ...s, [kind]: { ...s[kind], loading: true } }));
-            const result = await leadsAPI.verifyContactOtp(state.otpToken, state.code);
-            setOtpState((s) => ({ ...s, [kind]: { ...s[kind], verifiedToken: result.verified_token, loading: false } }));
-            setStepError("");
-        } catch (error) {
-            setOtpState((s) => ({ ...s, [kind]: { ...s[kind], loading: false } }));
-            Alert.alert("Verification failed", error?.response?.data?.message || "The OTP is invalid or expired.");
-        }
-    };
-
-    const handleSearchDeveloper = (text) => {
-        setSearchQuery(text);
-        const query = text.trim().toLowerCase();
-        if (!query) return setSearchResults(developerAccounts);
-
-        setSearchResults(developerAccounts.filter((user) => (
-            [user.first_name, user.last_name, user.company_name, user.email, user.phone]
-                .filter(Boolean)
-                .some((value) => String(value).toLowerCase().includes(query))
-        )));
-    };
-
-    const openDeveloperSelector = async () => {
-        setSearchModalVisible(true);
-        setSearchQuery("");
-        setSearching(true);
-        try {
-            const res = await projectMembersAPI.getAssignableUsers("project_developer", "", "all");
-            const accounts = res.data?.data || [];
-            setDeveloperAccounts(accounts);
-            setSearchResults(accounts);
-        } catch (err) {
-            console.log("Error loading developer accounts:", err?.response?.data || err.message);
-            setDeveloperAccounts([]);
-            setSearchResults([]);
-        } finally {
-            setSearching(false);
-        }
-    };
-
-    const handleSelectDeveloper = (user) => {
-        setStepError("");
-        setForm((prev) => ({
-            ...prev,
-            contactPerson: `${user.first_name} ${user.last_name || ""}`.trim(),
-            mobile: (user.phone || "").replace(/^\+91/, ""),
-            existingDeveloperId: user.id,
-        }));
-        setOtpState((s) => ({ ...s, builder: { selectedExisting: true, verifiedToken: "existing" } }));
-        setSearchModalVisible(false);
-        setSearchQuery("");
-        setSearchResults([]);
-    };
     const scrollRef = useRef(null);
     const [form, setForm] = useState(resetLeadForm);
     const [category, setCategory] = useState("Residential");
@@ -486,54 +406,42 @@ export default function ProjectLeadFormSheet({ onClose }) {
         []
     );
 
-    const [inlineSuggestions, setInlineSuggestions] = useState([]);
+    const draft = useAcquisitionDraft(draftAccount || 'local', {
+        form, currentStep, furthestStep, category, projectType, subType, selectedTypes, leadStage,
+        interactionType, priority, voiceNoteUri, voiceNoteDuration, pickedCoordinate,
+        selectedFollowUpDate: selectedFollowUpDate?.toISOString?.() || null,
+        followUpPickerStep, showSubTypeDropdown,
+    }, (saved) => {
+        setForm({ ...resetLeadForm(), ...saved.form });
+        setCurrentStep(Math.max(0, Math.min(steps.length - 1, saved.currentStep || 0)));
+        setFurthestStep(Math.max(0, Math.min(steps.length - 1, Math.max(saved.furthestStep || 0, saved.currentStep || 0))));
+        setCategory(saved.category || "Residential");
+        setProjectType(saved.projectType || "");
+        setSubType(saved.subType || "");
+        setSelectedTypes(saved.selectedTypes || []);
+        setLeadStage(saved.leadStage || "New Lead");
+        setInteractionType(saved.interactionType || "Call");
+        setPriority(saved.priority || "Hot");
+        setVoiceNoteUri(saved.voiceNoteUri || null);
+        setVoiceNoteDuration(saved.voiceNoteDuration || 0);
+        setPickedCoordinate(saved.pickedCoordinate || null);
+        setSelectedFollowUpDate(saved.selectedFollowUpDate ? new Date(saved.selectedFollowUpDate) : null);
+        setFollowUpPickerStep(saved.followUpPickerStep || "date");
+        setShowSubTypeDropdown(Boolean(saved.showSubTypeDropdown));
+    });
 
-    const handlePhoneChange = async (val) => {
-        const normalized = val.replace(/\D/g, "").slice(-10);
-        setStepError("");
-        setForm((current) => ({ ...current, mobile: normalized, existingDeveloperId: null }));
-        setOtpState((s) => ({ ...s, builder: {} }));
-        const digits = normalized;
-        if (digits.length < 3) {
-            setInlineSuggestions([]);
-            return;
-        }
-        try {
-            const res = await projectMembersAPI.getAssignableUsers("project_developer", digits);
-            setInlineSuggestions(res.data?.data || []);
-        } catch (err) {
-            console.log("Error querying inline suggestions:", err.message);
-        }
-    };
+    useEffect(() => {
+        const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+            if (currentStep > 0) { setCurrentStep((step) => step - 1); setStepError(""); }
+            // Stay in the acquisition form on step 1; the header arrow exits explicitly.
+            return true;
+        });
+        return () => subscription.remove();
+    }, [currentStep]);
 
     const setField = (field) => (value) => {
         setStepError("");
         setForm((current) => ({ ...current, [field]: value }));
-    };
-
-    const handleResponsiblePhoneChange = async (value) => {
-        const digits = value.replace(/\D/g, "").slice(-10);
-        const lookupId = responsibleLookupId.current + 1;
-        responsibleLookupId.current = lookupId;
-        setStepError("");
-        setResponsibleAccount(null);
-        setForm((current) => ({ ...current, responsibleMobile: digits }));
-        setOtpState((s) => ({ ...s, responsible: {} }));
-
-        if (digits.length !== 10) return;
-        try {
-            const res = await projectMembersAPI.getAssignableUsers("project_developer", digits);
-            const account = (res.data?.data || []).find(
-                (user) => String(user.phone || "").replace(/\D/g, "").slice(-10) === digits
-            );
-            if (!account || responsibleLookupId.current !== lookupId) return;
-
-            const accountName = [account.first_name, account.last_name].filter(Boolean).join(" ").trim();
-            setResponsibleAccount(account);
-            setForm((current) => ({ ...current, responsiblePerson: accountName }));
-        } catch (error) {
-            console.log("Error checking responsible person account:", error.message);
-        }
     };
 
     const confirmMapAddress = (selection) => {
@@ -632,23 +540,9 @@ export default function ProjectLeadFormSheet({ onClose }) {
 
     const getStepValidationError = (step) => {
         if (step === 0) {
-            const builderMobile = form.mobile.replace(/\D/g, "").slice(-10);
-            const responsibleMobile = form.responsibleMobile.replace(/\D/g, "").slice(-10);
-
             if (!form.projectName.trim()) return "Enter the project name before continuing.";
             if (!form.builderName.trim()) return "Enter the builder or developer name before continuing.";
-            if (builderMobile.length !== 10) return "Enter a valid 10-digit contact person mobile number.";
-            if (!form.existingDeveloperId && !otpState.builder.verifiedToken) {
-                return "Verify the contact person's mobile number before continuing.";
-            }
-            if (!form.responsiblePerson.trim()) return "Enter the responsible person's name before continuing.";
-            if (responsibleMobile.length !== 10) return "Enter a valid 10-digit responsible person mobile number.";
-            if (!otpState.responsible.verifiedToken) {
-                return "Verify the responsible person's mobile number before continuing.";
-            }
-            if (builderMobile === responsibleMobile) {
-                return "The contact person and responsible person must use different mobile numbers.";
-            }
+            if (form.otherNumber && !/^\d{10}$/.test(form.otherNumber)) return "Enter a valid 10-digit number for the 3rd person we talked to.";
             if (selectedTypes.length === 0) return "Add at least one property type before continuing.";
         }
 
@@ -666,6 +560,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
 
         setStepError("");
         if (currentStep < steps.length - 1) {
+            setFurthestStep((step) => Math.max(step, currentStep + 1));
             setCurrentStep((step) => step + 1);
         }
     };
@@ -677,11 +572,8 @@ export default function ProjectLeadFormSheet({ onClose }) {
         }
     };
 
-    const handleClose = () => {
-        setCurrentStep(0);
-        setStepError("");
-        setOtpState({ builder: {}, responsible: {} });
-        setResponsibleAccount(null);
+    const handleClose = async () => {
+        await draft.flush();
         onClose();
     };
 
@@ -698,7 +590,6 @@ export default function ProjectLeadFormSheet({ onClose }) {
         const now = new Date();
         const projectName = form.projectName.trim();
         const developerName = form.builderName.trim();
-        const phoneNumber = form.mobile.trim();
 
         // Use pre-computed ISO string set during time selection
         const scheduled_time = form.followUpISO || null;
@@ -713,13 +604,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
         const payload = {
             project_name: projectName,
             builder_name: developerName,
-            contact_person: form.contactPerson.trim() || null,
-            contact_number: phoneNumber,
-            existing_developer_id: form.existingDeveloperId,
-            builder_verified_token: form.existingDeveloperId ? undefined : otpState.builder.verifiedToken,
-            responsible_person_name: form.responsiblePerson.trim(),
-            responsible_person_contact: form.responsibleMobile.trim(),
-            responsible_verified_token: otpState.responsible.verifiedToken,
+            other_number: form.otherNumber.trim() || null,
             property_category: primaryType.category || null,
             property_subtype: primaryType.projectType || null,
             configuration: primaryType.subType || null,
@@ -799,10 +684,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
                     id: response.data?.id?.toString() || createProjectId(projectName),
                     projectName,
                     developerName,
-                    contactPerson: form.contactPerson.trim(),
-                    phoneNumber,
-                    responsiblePerson: form.responsiblePerson.trim(),
-                    responsiblePhoneNumber: form.responsibleMobile.trim(),
+                    otherNumber: form.otherNumber.trim(),
                     city: form.city.trim(),
                     location: form.area.trim(),
                     area: form.area.trim(),
@@ -834,10 +716,10 @@ export default function ProjectLeadFormSheet({ onClose }) {
             // Refresh dashboard metrics
             dispatch(fetchDashboard());
 
+            await draft.clear();
+
             // Reset form
             setForm(resetLeadForm());
-            setResponsibleAccount(null);
-            setOtpState({ builder: {}, responsible: {} });
             setCategory("Residential");
             setProjectType("");
             setSubType("");
@@ -898,7 +780,11 @@ export default function ProjectLeadFormSheet({ onClose }) {
 
             const uri = audioRecorder.uri || recorderState.url;
             if (uri) {
-                setVoiceNoteUri(uri);
+                const directory = `${FileSystem.documentDirectory}acquisition-voice/`;
+                await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+                const persistedUri = `${directory}${Date.now()}.m4a`;
+                await FileSystem.copyAsync({ from: uri, to: persistedUri });
+                setVoiceNoteUri(persistedUri);
                 setVoiceNoteDuration(duration);
             }
         } catch {
@@ -947,6 +833,12 @@ export default function ProjectLeadFormSheet({ onClose }) {
         scrollRef.current?.scrollTo?.({ y: 0, animated: false });
     }, [currentStep]);
 
+    if (!draft.ready) return (
+        <View className="flex-1 items-center justify-center bg-white">
+            {draft.error ? <Text className="px-6 text-sm text-red-600">{draft.error}</Text> : <ActivityIndicator color="#4A43EC" />}
+        </View>
+    );
+
     return (
         <View className="flex-1 bg-[#F8F9FE]">
             <StatusBar barStyle="light-content" />
@@ -956,7 +848,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
                         <View className="mt-2 mb-8 flex-row items-center justify-between">
                             <TouchableOpacity
                                 activeOpacity={0.78}
-                                onPress={handleClose}
+                                onPress={currentStep > 0 ? prevStep : handleClose}
                                 className="p-1"
                             >
                                 <Ionicons name="arrow-back" size={20} color="white" />
@@ -972,7 +864,11 @@ export default function ProjectLeadFormSheet({ onClose }) {
                                 const active = index === currentStep;
 
                                 return (
-                                    <View
+                                    <TouchableOpacity
+                                        onPress={() => { setCurrentStep(index); setStepError(""); }}
+                                        disabled={index > furthestStep || index === currentStep || saving}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Go to ${step}`}
                                         key={step}
                                         className="items-center"
                                         style={{ width: (width - 40) / steps.length }}
@@ -998,7 +894,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
                                         >
                                             {step.replace(/^\d\s*/, "")}
                                         </Text>
-                                    </View>
+                                    </TouchableOpacity>
                                 );
                             })}
                         </View>
@@ -1035,6 +931,9 @@ export default function ProjectLeadFormSheet({ onClose }) {
                         nestedScrollEnabled={Platform.OS === "android"}
                         scrollEnabled
                     >
+                    <Text className={`mb-3 text-[10px] font-lato ${draft.error ? 'text-red-600' : 'text-gray-500'}`}>
+                        {draft.error || 'Draft saved automatically on this device'}
+                    </Text>
                     {stepError ? (
                         <View className="mb-4 flex-row items-start rounded-xl border border-red-200 bg-red-50 px-3 py-3">
                             <Ionicons name="alert-circle" size={18} color="#DC2626" style={{ marginTop: 1 }} />
@@ -1068,146 +967,15 @@ export default function ProjectLeadFormSheet({ onClose }) {
                             />
 
                             <View className="mb-4">
-                                <View className="flex-row justify-between items-center mb-1.5">
-                                    <Text className="text-xs font-lato-bold text-black">Contact Person</Text>
-                                    <TouchableOpacity
-                                        onPress={openDeveloperSelector}
-                                        activeOpacity={0.7}
-                                        className="flex-row items-center"
-                                    >
-                                        <Ionicons name="search" size={11} color="#4A43EC" style={{ marginRight: 2 }} />
-                                        <Text className="text-[11px] font-lato-bold text-[#4A43EC]">Select Existing Developer</Text>
-                                    </TouchableOpacity>
-                                </View>
-                                <View className="h-12 justify-center rounded-xl border border-gray-200 bg-white px-4">
-                                    <TextInput
-                                        value={form.contactPerson}
-                                        onChangeText={setField("contactPerson")}
-                                        placeholder="Name"
-                                        placeholderTextColor="#9CA3AF"
-                                        className="text-[13px] font-lato text-gray-800"
-                                        style={{ paddingVertical: 0, textAlignVertical: "center", includeFontPadding: false }}
-                                    />
-                                </View>
-
-                            </View>
-
-                            <View className="mb-4">
-                                <Text className="mb-1.5 text-xs font-lato-bold text-black">Contact Person Mobile *</Text>
+                                <Text className="mb-1.5 text-xs font-lato-bold text-black">3rd person phone (optional)</Text>
                                 <View className="h-12 flex-row items-center rounded-xl border border-gray-200 bg-white px-4">
                                     <Text className="mr-2 border-r border-gray-200 pr-3 text-[13px] font-lato-bold text-gray-700">+91</Text>
-                                    <TextInput
-                                        value={form.mobile}
-                                        onChangeText={handlePhoneChange}
-                                        placeholder="98765 43210"
-                                        placeholderTextColor="#9CA3AF"
-                                        keyboardType="phone-pad"
+                                    <TextInput value={form.otherNumber} onChangeText={(value) => setField("otherNumber")(value.replace(/\D/g, "").slice(0, 10))}
+                                        placeholder="98765 43210" placeholderTextColor="#9CA3AF" keyboardType="phone-pad" maxLength={10}
                                         className="flex-1 text-[13px] font-lato text-gray-800"
-                                        maxLength={10}
-                                        style={{ paddingVertical: 0, textAlignVertical: "center", includeFontPadding: false }}
-                                    />
+                                        style={{ paddingVertical: 0, textAlignVertical: "center", includeFontPadding: false }} />
                                 </View>
-
-                                {inlineSuggestions.length > 0 && (
-                                    <View className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl mt-2 p-2 gap-2">
-                                        <Text className="text-[10px] font-lato-bold text-[#64748B] px-1">Found existing developer(s):</Text>
-                                        {inlineSuggestions.map((user) => (
-                                            <TouchableOpacity
-                                                key={user.id}
-                                                activeOpacity={0.7}
-                                                onPress={() => {
-                                                    setForm((prev) => ({
-                                                        ...prev,
-                                                        contactPerson: `${user.first_name} ${user.last_name || ""}`.trim(),
-                                                        mobile: (user.phone || "").replace(/^\+91/, ""),
-                                                        existingDeveloperId: user.id,
-                                                    }));
-                                                    setOtpState((s) => ({ ...s, builder: { selectedExisting: true, verifiedToken: "existing" } }));
-                                                    setInlineSuggestions([]);
-                                                }}
-                                                className="flex-row justify-between items-center bg-white border border-[#E2E8F0] rounded-lg p-2.5"
-                                            >
-                                                <View className="flex-1 mr-2">
-                                                    <Text className="text-[12px] font-lato-bold text-black">{user.first_name} {user.last_name || ""}</Text>
-                                                    <Text className="text-[10px] text-[#64748B] mt-0.5">{user.phone}</Text>
-                                                </View>
-                                                <View className="bg-[#4A43EC]/10 px-2 py-1 rounded">
-                                                    <Text className="text-[10px] font-lato-bold text-[#4A43EC]">Use</Text>
-                                                </View>
-                                            </TouchableOpacity>
-                                        ))}
-                                    </View>
-                                )}
-                            </View>
-
-                            {/* Selected property types list */}
-                            {!form.existingDeveloperId && (
-                                <View className="-mt-4 mb-4 flex-row items-center" style={{ columnGap: 8 }}>
-                                    {otpState.builder.sent && !otpState.builder.verifiedToken && (
-                                        <TextInput value={otpState.builder.code || ""} onChangeText={(code) => setOtpState((s) => ({ ...s, builder: { ...s.builder, code } }))} placeholder="6-digit OTP" keyboardType="number-pad" maxLength={6} className="h-11 flex-1 rounded-xl border border-gray-200 bg-white px-3 text-[13px]" />
-                                    )}
-                                    <TouchableOpacity onPress={() => otpState.builder.sent && !otpState.builder.verifiedToken ? verifyContactOtp("builder") : sendContactOtp("builder", form.mobile)} disabled={otpState.builder.loading || Boolean(otpState.builder.verifiedToken)} className={`h-11 items-center justify-center rounded-xl px-4 ${otpState.builder.verifiedToken ? "bg-[#DCFCE7]" : "bg-[#4A43EC]"}`}>
-                                        {otpState.builder.loading ? (
-                                            <ActivityIndicator size="small" color="#FFFFFF" />
-                                        ) : (
-                                            <Text className={`text-xs font-lato-bold ${otpState.builder.verifiedToken ? "text-[#15803D]" : "text-white"}`}>{otpState.builder.verifiedToken ? "Verified" : otpState.builder.sent ? "Verify OTP" : "Send OTP"}</Text>
-                                        )}
-                                    </TouchableOpacity>
-                                </View>
-                            )}
-
-                            <View className="mb-4 rounded-xl border border-[#DDE2FF] bg-[#F8F9FF] p-3">
-                                <Text className="mb-3 text-xs font-lato-bold text-[#312E81]">Responsible Person *</Text>
-                                <TextInput
-                                    value={form.responsiblePerson}
-                                    onChangeText={setField("responsiblePerson")}
-                                    editable={!responsibleAccount}
-                                    placeholder="Full name"
-                                    placeholderTextColor="#9CA3AF"
-                                    className={`h-12 rounded-xl border border-gray-200 px-4 text-[13px] ${responsibleAccount ? "bg-gray-100 text-gray-600" : "bg-white"}`}
-                                />
-                                {responsibleAccount && (
-                                    <Text className="mt-1.5 text-[11px] font-lato-bold text-[#4A43EC]">
-                                        Existing Project Panel account found. The registered name is used automatically.
-                                    </Text>
-                                )}
-                                <View className="mt-2 h-12 flex-row items-center rounded-xl border border-gray-200 bg-white px-4">
-                                    <Text className="mr-2 border-r border-gray-200 pr-3 text-[13px] font-lato-bold text-gray-700">+91</Text>
-                                    <TextInput
-                                        value={form.responsibleMobile}
-                                        onChangeText={handleResponsiblePhoneChange}
-                                        placeholder="10-digit mobile number"
-                                        placeholderTextColor="#9CA3AF"
-                                        keyboardType="phone-pad"
-                                        className="flex-1 text-[13px] font-lato text-gray-800"
-                                        maxLength={10}
-                                    />
-                                </View>
-                                <View className="mt-2 flex-row items-center" style={{ columnGap: 8 }}>
-                                    {otpState.responsible.sent && !otpState.responsible.verifiedToken && (
-                                        <TextInput
-                                            value={otpState.responsible.code || ""}
-                                            onChangeText={(code) => setOtpState((s) => ({ ...s, responsible: { ...s.responsible, code } }))}
-                                            placeholder="6-digit OTP"
-                                            keyboardType="number-pad"
-                                            maxLength={6}
-                                            className="h-11 flex-1 rounded-xl border border-gray-200 bg-white px-3 text-[13px]"
-                                        />
-                                    )}
-                                    <TouchableOpacity
-                                        onPress={() => otpState.responsible.sent && !otpState.responsible.verifiedToken ? verifyContactOtp("responsible") : sendContactOtp("responsible", form.responsibleMobile)}
-                                        disabled={otpState.responsible.loading || Boolean(otpState.responsible.verifiedToken)}
-                                        className={`h-11 items-center justify-center rounded-xl px-4 ${otpState.responsible.verifiedToken ? "bg-[#DCFCE7]" : "bg-[#4A43EC]"}`}
-                                    >
-                                        {otpState.responsible.loading ? (
-                                            <ActivityIndicator size="small" color="#FFFFFF" />
-                                        ) : (
-                                            <Text className={`text-xs font-lato-bold ${otpState.responsible.verifiedToken ? "text-[#15803D]" : "text-white"}`}>
-                                                {otpState.responsible.verifiedToken ? "Verified" : otpState.responsible.sent ? "Verify OTP" : "Send OTP"}
-                                            </Text>
-                                        )}
-                                    </TouchableOpacity>
-                                </View>
+                                <Text className="mt-1.5 text-[11px] font-lato text-gray-500">For reference only. No OTP verification required.</Text>
                             </View>
                             {selectedTypes.length > 0 && (
                                 <View className="mb-2">
@@ -1680,8 +1448,9 @@ export default function ProjectLeadFormSheet({ onClose }) {
                                     activeOpacity={0.86}
                                     onPress={handleSave}
                                     disabled={saving}
+                                    accessibilityState={{ disabled: saving }}
                                     className="flex-[2] flex-row items-center justify-center rounded-xl bg-[#4A43EC] py-4"
-                                    style={saving ? { opacity: 0.7 } : null}
+                                    style={saving ? { opacity: 0.5 } : null}
                                 >
                                     <Ionicons name={saving ? "hourglass-outline" : "checkmark"} size={18} color="#FFFFFF" />
                                     <Text className="ml-1 text-sm font-lato-bold text-white">
@@ -1695,97 +1464,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
                 </View>
             </View>
 
-            <Modal
-                visible={searchModalVisible}
-                animationType="slide"
-                onRequestClose={() => setSearchModalVisible(false)}
-            >
-                <SafeAreaView className="flex-1 bg-white">
-                    <View className="flex-row items-center justify-between px-4 py-3 border-b border-[#F1F5F9]">
-                        <Text className="text-[16px] font-lato-bold text-[#111827]">Select Project Developer</Text>
-                        <TouchableOpacity
-                            activeOpacity={0.75}
-                            onPress={() => {
-                                setSearchModalVisible(false);
-                                setSearchQuery("");
-                                setSearchResults(developerAccounts);
-                            }}
-                            className="p-1"
-                        >
-                            <Ionicons name="close" size={20} color="#64748B" />
-                        </TouchableOpacity>
-                    </View>
 
-                    <View className="px-4 py-3 bg-[#F8FAFC]">
-                        <View className="h-10 flex-row items-center rounded-[10px] border border-[#E2E8F0] bg-white px-3">
-                            <Ionicons name="search-outline" size={15} color="#8A94A6" />
-                            <TextInput
-                                value={searchQuery}
-                                onChangeText={handleSearchDeveloper}
-                                placeholder="Search by name, email or phone..."
-                                placeholderTextColor="#9CA3AF"
-                                className="ml-2 flex-1 text-[12px] text-[#111827]"
-                                autoCapitalize="none"
-                                autoCorrect={false}
-                            />
-                            {searchQuery ? (
-                                <TouchableOpacity activeOpacity={0.75} onPress={() => handleSearchDeveloper("")}>
-                                    <Ionicons name="close-circle" size={15} color="#9CA3AF" />
-                                </TouchableOpacity>
-                            ) : null}
-                        </View>
-                        {!searching && (
-                            <Text className="mt-2 text-[10px] font-lato text-[#64748B]">
-                                {developerAccounts.length} active developer account{developerAccounts.length === 1 ? "" : "s"}
-                            </Text>
-                        )}
-                    </View>
-
-                    <ScrollView
-                        className="flex-1 px-4"
-                        contentContainerStyle={{ paddingTop: 10, paddingBottom: 20 }}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        {searching ? (
-                            <View className="py-8 items-center">
-                                <ActivityIndicator size="small" color="#4A43EC" />
-                            </View>
-                        ) : searchResults.length === 0 ? (
-                            <View className="py-8 items-center">
-                                <Text className="text-[12px] text-[#64748B]">
-                                    {searchQuery ? "No matching project developers found" : "No active project developers found"}
-                                </Text>
-                            </View>
-                        ) : (
-                            searchResults.map((user) => (
-                                <TouchableOpacity
-                                    key={user.id}
-                                    activeOpacity={0.7}
-                                    onPress={() => handleSelectDeveloper(user)}
-                                    className="flex-row items-center justify-between border-b border-[#F1F5F9] py-3"
-                                >
-                                    <View className="flex-1 mr-3">
-                                        <Text className="text-[13px] font-lato-bold text-[#111827]">
-                                            {user.first_name} {user.last_name || ""}
-                                        </Text>
-                                        {user.company_name && (
-                                            <Text className="text-[10px] text-[#64748B] mt-0.5">
-                                                Company: {user.company_name}
-                                            </Text>
-                                        )}
-                                        <Text className="text-[10px] text-[#94A3B8] mt-0.5">
-                                            {user.email || user.phone}
-                                        </Text>
-                                    </View>
-                                    <View className="h-7 items-center justify-center rounded-[6px] bg-[#4A43EC]/10 px-3">
-                                        <Text className="text-[10px] font-lato-bold text-[#4A43EC]">Select</Text>
-                                    </View>
-                                </TouchableOpacity>
-                            ))
-                        )}
-                    </ScrollView>
-                </SafeAreaView>
-            </Modal>
         </View>
     );
 }
