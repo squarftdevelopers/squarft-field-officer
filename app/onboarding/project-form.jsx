@@ -1,7 +1,10 @@
+import { pickUpload } from "../../utils/pickUpload";
+import MapWithLayers from "../../components/MapWithLayers";
 import OnboardingContacts from "../../components/OnboardingContacts";
 /* eslint-disable no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
+    BackHandler,
     View,
     Text,
     ScrollView,
@@ -20,9 +23,8 @@ import {
     FlatList,
 } from "react-native";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { Stack, router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
-import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as Location from "expo-location";
 import { useDispatch, useSelector } from "react-redux";
@@ -231,7 +233,7 @@ const shouldUseProjectFormApi = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL);
 export default function AddProject() {
     const dispatch = useDispatch();
     const { projectId: routeProjectId, id: routeId } = useLocalSearchParams();
-    const { currentStep, step1, step2, step3, step4, step5, step6 } = useSelector((state) => state.project);
+    const { currentStep, furthestStep = currentStep, step1, step2, step3, step4, step5, step6 } = useSelector((state) => state.project);
     const projectId = useSelector((state) => state.project.projectId);
     const leadProjectId = routeProjectId || routeId;
     const existingProject = useSelector((state) => selectProjectById(state, leadProjectId));
@@ -1594,13 +1596,30 @@ export default function AddProject() {
         return false;
     };
 
-    const handleBack = () => {
-        if (currentStep > 2) {
-            dispatch(setStep(currentStep - 1));
-        } else {
-            router.back();
-        }
+    const handleStepNavigation = (target) => {
+        if (isSubmitting || target < 1 || target > furthestStep || target === currentStep) return;
+        Keyboard.dismiss();
+        setStep1Errors({});
+        dispatch(setStep(target));
     };
+
+    const handleBack = () => {
+        if (isSubmitting) return;
+        if (currentStep > 1) handleStepNavigation(currentStep - 1);
+        else router.back();
+    };
+
+    useFocusEffect(useCallback(() => {
+        const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (isSubmitting) return true;
+            if (currentStep <= 1) return false;
+            Keyboard.dismiss();
+            setStep1Errors({});
+            dispatch(setStep(currentStep - 1));
+            return true;
+        });
+        return () => subscription.remove();
+    }, [currentStep, dispatch, isSubmitting]));
 
     return (
         <>
@@ -1625,7 +1644,7 @@ export default function AddProject() {
                         />
 
                         <View className="flex-row items-center mt-6 justify-between mb-8">
-                            <TouchableOpacity onPress={handleBack} className="p-1">
+                            <TouchableOpacity onPress={handleBack} disabled={isSubmitting} className="p-1">
                                 <Ionicons name="arrow-back" size={20} color="white" />
                             </TouchableOpacity>
                             <Text className="text-white text-base font-lato-bold">Add Project</Text>
@@ -1656,7 +1675,7 @@ export default function AddProject() {
                         {/* Step Indicator */}
                         <View className="flex-row justify-between items-start mt-8">
                             {steps.map((step) => (
-                                <View key={step.id} className="items-center" style={{ width: (width - 40) / 6 }}>
+                                <TouchableOpacity key={step.id} accessibilityRole="button" accessibilityLabel={`Go to ${step.title}`} accessibilityState={{ selected: currentStep === step.id, disabled: isSubmitting || step.id > furthestStep || step.id === currentStep }} disabled={isSubmitting || step.id > furthestStep || step.id === currentStep} onPress={() => handleStepNavigation(step.id)} className="items-center" style={{ width: (width - 40) / 6 }}>
                                     <View
                                         className={`w-7 h-7 rounded-full items-center justify-center mb-1.5 ${currentStep === step.id ? 'bg-white' : 'bg-transparent border border-white/40'
                                             }`}
@@ -1670,7 +1689,7 @@ export default function AddProject() {
                                         }`} numberOfLines={1}>
                                         {step.title}
                                     </Text>
-                                </View>
+                                </TouchableOpacity>
                             ))}
                         </View>
                     </View>
@@ -1947,7 +1966,7 @@ function Step1({ errors = {}, setErrors }) {
 
                     {/* Map Area */}
                     <View className="flex-1 relative">
-                        <MapView
+                        <MapWithLayers component={MapView} layersTop={12}
                             ref={mapRef}
                             provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
                             initialRegion={mapRegion}
@@ -2128,10 +2147,11 @@ function Step1({ errors = {}, setErrors }) {
             <View>
                 <Text className="text-xs font-lato-bold text-black mb-1.5">Contact No.</Text>
                 <Pressable onPress={() => salesContactRef.current?.focus()} className="flex-row bg-white border border-gray-200 rounded-xl px-4 h-12 items-center">
+                    <Text className="mr-2 border-r border-gray-200 pr-3 text-[13px] font-lato-medium text-gray-700">+91</Text>
                     <TextInput
                         ref={salesContactRef}
                         className="flex-1 text-[13px] text-gray-800 font-lato-medium"
-                        placeholder="eg. 8120180101"
+                        placeholder="eg. 7867986757"
                         placeholderTextColor="#9CA3AF"
                         keyboardType="phone-pad"
                         value={step1.salesOfficerContact}
@@ -2617,7 +2637,7 @@ function Step3() {
             return;
         }
 
-        const result = await ImagePicker.launchImageLibraryAsync({
+        const result = await pickUpload({
             mediaTypes: ['images'],
             allowsMultipleSelection: true,
             selectionLimit: 5 - currentImages.length,
@@ -4015,10 +4035,10 @@ const MultiCheckboxGroup = ({ label, options, values, onChange }) => {
 
 const DocumentUploadButton = ({ label, documents, onDocumentsPicked }) => {
     const pickDocuments = async () => {
-        const result = await DocumentPicker.getDocumentAsync({
+        const result = await pickUpload({
             type: "*/*",
             multiple: true,
-        });
+        }, true);
 
         if (!result.canceled) {
             onDocumentsPicked([...(documents || []), ...result.assets]);
@@ -4519,7 +4539,7 @@ function Step6() {
     };
 
     const pickImages = async () => {
-        const result = await ImagePicker.launchImageLibraryAsync({
+        const result = await pickUpload({
             mediaTypes: ['images'],
             allowsMultipleSelection: true,
             quality: 0.8,
@@ -4535,10 +4555,10 @@ function Step6() {
     };
 
     const pickDocuments = async () => {
-        const result = await DocumentPicker.getDocumentAsync({
+        const result = await pickUpload({
             type: "*/*",
             multiple: true,
-        });
+        }, true);
 
         if (!result.canceled) {
             updateField('documents', [...step6.documents, ...result.assets]);

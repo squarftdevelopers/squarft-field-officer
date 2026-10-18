@@ -1,3 +1,4 @@
+import { pickUpload } from "../../utils/pickUpload";
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -110,6 +111,11 @@ export default function KycScreen() {
   useEffect(() => {
     loadKycStatus();
   }, [loadKycStatus]);
+
+  const pickIdentityImage = async (setter) => {
+    const result = await pickUpload({ allowsEditing: true, quality: 0.8 });
+    if (!result.canceled && result.assets?.[0]) setter(result.assets[0]);
+  };
 
   const pickImage = async (setter, useCamera = false) => {
     const permission = useCamera
@@ -266,7 +272,7 @@ export default function KycScreen() {
             value={aadharFront}
             existingUrl={kyc?.aadhar_front_url}
             icon="cloud-upload-outline"
-            onPress={() => pickImage(setAadharFront)}
+            onPress={() => pickIdentityImage(setAadharFront)}
             onRemove={() => setAadharFront(null)}
           />
           <UploadBox
@@ -274,7 +280,7 @@ export default function KycScreen() {
             value={aadharBack}
             existingUrl={kyc?.aadhar_back_url}
             icon="cloud-upload-outline"
-            onPress={() => pickImage(setAadharBack)}
+            onPress={() => pickIdentityImage(setAadharBack)}
             onRemove={() => setAadharBack(null)}
           />
           <UploadBox
@@ -282,7 +288,7 @@ export default function KycScreen() {
             value={panCard}
             existingUrl={kyc?.pan_card_url}
             icon="card-account-details-outline"
-            onPress={() => pickImage(setPanCard)}
+            onPress={() => pickIdentityImage(setPanCard)}
             onRemove={() => setPanCard(null)}
           />
 

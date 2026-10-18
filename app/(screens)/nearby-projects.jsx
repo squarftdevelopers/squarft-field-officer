@@ -1,3 +1,4 @@
+import MapWithLayers from "../../components/MapWithLayers";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import { Stack, router } from "expo-router";
@@ -308,7 +309,7 @@ export default function NearbyProjects() {
                                         </Text>
                                     </View>
                                 ) : (
-                                    <MapView
+                                    <MapWithLayers component={MapView} layersTop={12}
                                         ref={mapRef}
                                         provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
                                         initialRegion={mapRegion}
@@ -334,7 +335,7 @@ export default function NearbyProjects() {
                                                 description={formatDistance(project)}
                                             />
                                         ))}
-                                    </MapView>
+                                    </MapWithLayers>
                                 )}
                             </View>
 

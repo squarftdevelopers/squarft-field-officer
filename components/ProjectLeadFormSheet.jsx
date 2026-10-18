@@ -971,7 +971,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
                                 <View className="h-12 flex-row items-center rounded-xl border border-gray-200 bg-white px-4">
                                     <Text className="mr-2 border-r border-gray-200 pr-3 text-[13px] font-lato-bold text-gray-700">+91</Text>
                                     <TextInput value={form.otherNumber} onChangeText={(value) => setField("otherNumber")(value.replace(/\D/g, "").slice(0, 10))}
-                                        placeholder="98765 43210" placeholderTextColor="#9CA3AF" keyboardType="phone-pad" maxLength={10}
+                                        placeholder="eg. 7867986757" placeholderTextColor="#9CA3AF" keyboardType="phone-pad" maxLength={10}
                                         className="flex-1 text-[13px] font-lato text-gray-800"
                                         style={{ paddingVertical: 0, textAlignVertical: "center", includeFontPadding: false }} />
                                 </View>

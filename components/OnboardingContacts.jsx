@@ -75,7 +75,7 @@ export default function OnboardingContacts({ errors = {} }) {
                         <Text className="mt-2 mb-1.5 text-xs font-lato-bold text-black">{person.label} Mobile *</Text>
                         <View className="h-12 flex-row items-center rounded-xl border border-gray-200 px-4">
                             <Text className="mr-2 border-r border-gray-200 pr-3 text-[13px] text-gray-700">+91</Text>
-                            <TextInput value={step1[person.phone] || ''} editable={!busy[person.key]} keyboardType="phone-pad" maxLength={10} placeholder="98765 43210" placeholderTextColor="#9CA3AF"
+                            <TextInput value={step1[person.phone] || ''} editable={!busy[person.key]} keyboardType="phone-pad" maxLength={10} placeholder="eg. 7867986757" placeholderTextColor="#9CA3AF"
                                 onChangeText={value => {
                                     const phone = value.replace(/\D/g, '').slice(0, 10);
                                     update({ [person.phone]: phone, [person.token]: null, [otpKey]: {} });

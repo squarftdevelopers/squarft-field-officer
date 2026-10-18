@@ -1,3 +1,4 @@
+import { pickUpload } from "../../utils/pickUpload";
 import { BottomSheetBackdrop, BottomSheetModal, BottomSheetScrollView, BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,7 +11,6 @@ import {
     useAudioRecorder,
     useAudioRecorderState,
 } from "expo-audio";
-import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { router, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -394,20 +394,13 @@ function FollowUpForm({ project, onSave, submitting }) {
     const isPlayingVoiceNote = voicePlayerStatus.playing;
 
     const pickSitePhoto = async () => {
-        const [cameraPermission, locationPermission] = await Promise.all([
-            ImagePicker.requestCameraPermissionsAsync(),
-            Location.requestForegroundPermissionsAsync(),
-        ]);
-        if (!cameraPermission.granted) {
-            Alert.alert("Camera permission needed", "Allow camera access to capture site proof.");
-            return;
-        }
+        const locationPermission = await Location.requestForegroundPermissionsAsync();
         if (!locationPermission.granted) {
             Alert.alert("Location permission needed", "Site proof requires the capture location.");
             return;
         }
 
-        const result = await ImagePicker.launchCameraAsync({
+        const result = await pickUpload({
             mediaTypes: ['images'],
             quality: 0.75,
         });
@@ -710,7 +703,7 @@ function FollowUpForm({ project, onSave, submitting }) {
                     <View className="ml-2">
                         <Text className="text-[11px] font-lato-bold text-[#111827]">Add Site Photo Proof</Text>
                         <Text className="text-[9px] text-[#64748B]">
-                            {sitePhoto ? `${sitePhoto.fileName || "Photo captured"} · GPS attached` : "Capture with GPS location + timestamp"}
+                            {sitePhoto ? `${sitePhoto.fileName || "Photo added"} · GPS attached` : "Camera or gallery · current GPS location attached"}
                         </Text>
                     </View>
                 </View>

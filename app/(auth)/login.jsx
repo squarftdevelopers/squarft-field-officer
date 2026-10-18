@@ -104,7 +104,7 @@ export default function Login() {
                         <TextInput
                             value={mobile}
                             onChangeText={(value) => dispatch(setMobile(cleanPhoneNumber(value)))}
-                            placeholder="Phone Number"
+                            placeholder="eg. 7867986757"
                             placeholderTextColor="#aaa"
                             keyboardType="phone-pad"
                             textContentType="telephoneNumber"

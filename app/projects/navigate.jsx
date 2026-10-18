@@ -1,3 +1,4 @@
+import MapWithLayers from "../../components/MapWithLayers";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import { router, useLocalSearchParams } from "expo-router";
@@ -254,7 +255,7 @@ export default function NavigateScreen() {
 
     return (
         <View className="flex-1 bg-white">
-            <MapView
+            <MapWithLayers component={MapView} layersTop={90}
                 ref={mapRef}
                 provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
                 style={{ flex: 1 }}
@@ -286,7 +287,7 @@ export default function NavigateScreen() {
                 {destination && (
                     <Marker coordinate={destination} title={label || "Destination"} pinColor="#EF4444" />
                 )}
-            </MapView>
+            </MapWithLayers>
 
             {/* Top bar */}
             <SafeAreaView
