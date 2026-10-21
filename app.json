@@ -2,7 +2,7 @@
   "expo": {
     "name": "SquarFT Field Officer",
     "slug": "squarft-field-officer",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icons/app-icon.png",
     "scheme": "squarftfieldofficer",
@@ -61,6 +61,16 @@
           "color": "#EF4444",
           "defaultChannel": "field-alerts",
           "icon": "./assets/icons/notification-icon.png"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow SquarFT to locate you for navigation and on-duty field work.",
+          "locationAlwaysAndWhenInUsePermission": "Allow SquarFT to share your location with your admin while on duty, including in the background.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ]
     ],

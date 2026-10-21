@@ -8,6 +8,7 @@ const FIELD_OFFICER_APP_KEY = 'field_officer_app';
 const DEVICE_ID_KEY = 'squarft_field_officer_push_device_id';
 
 let lastRegisteredToken = null;
+let lastRegisteredAuthToken = null;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -80,7 +81,7 @@ export const registerForPushNotificationsAsync = async (authToken) => {
     }
 
     const expoPushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
-    if (!expoPushToken || expoPushToken === lastRegisteredToken) {
+    if (!expoPushToken || (expoPushToken === lastRegisteredToken && authToken === lastRegisteredAuthToken)) {
       return expoPushToken || null;
     }
 
@@ -94,6 +95,7 @@ export const registerForPushNotificationsAsync = async (authToken) => {
     });
 
     lastRegisteredToken = expoPushToken;
+    lastRegisteredAuthToken = authToken;
     console.log('[PushNotifications] Registered field officer push token successfully');
     return expoPushToken;
   } catch (err) {

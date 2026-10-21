@@ -1,3 +1,5 @@
+import { useNotificationResponse } from "../services/useNotificationResponse";
+import { restoreTracking, stopTracking } from '../services/liveLocation';
 import { Stack, usePathname, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -53,6 +55,25 @@ function AndroidExitGuard() {
     return null;
 }
 
+function LocationTrackingSync() {
+    const loggedIn = useSelector(state => state.auth.isLoggedIn);
+    const checked = useSelector(state => state.auth.authChecked);
+    useEffect(() => {
+        if (!checked) return;
+        (loggedIn ? restoreTracking() : stopTracking()).catch(error => console.warn('Location tracking:',error.message));
+    }, [loggedIn,checked]);
+    return null;
+}
+
+function NotificationTapHandler() {
+    const router = useRouter();
+    useNotificationResponse((response) => {
+        const data = response.notification.request.content.data || {};
+        router.push(resolveNotificationRoute(data.route || data.deepLink) || '/(screens)/notifications');
+    });
+    return null;
+}
+
 function NotificationBadgeSync() {
     const dispatch = useDispatch();
     const isLoggedIn = useSelector((state) => state.auth.isLoggedIn);
@@ -80,9 +101,8 @@ function NotificationBadgeSync() {
 }
 
 export default function AuthLayout() {
-    const router = useRouter();
     const [showAnimatedSplash, setShowAnimatedSplash] = useState(true);
-    const [fontsLoaded] = useFonts({
+    const [fontsLoaded, fontError] = useFonts({
         Lato_400Regular,
         Lato_700Bold,
         Lato_300Light,
@@ -90,10 +110,10 @@ export default function AuthLayout() {
     });
 
     useEffect(() => {
-        if (!fontsLoaded) return undefined;
+        if (!fontsLoaded && !fontError) return undefined;
         const timer = setTimeout(() => SplashScreen.hideAsync(), 180);
         return () => clearTimeout(timer);
-    }, [fontsLoaded]);
+    }, [fontsLoaded, fontError]);
 
     useEffect(() => {
         restoreAuthToken().then((token) => {
@@ -103,27 +123,7 @@ export default function AuthLayout() {
         });
     }, []);
 
-    useEffect(() => {
-        const openNotificationRoute = (response) => {
-            const route = resolveNotificationRoute(
-                response?.notification?.request?.content?.data?.route
-            );
-            if (route) {
-                router.push(route);
-            }
-        };
-
-        const subscription = Notifications.addNotificationResponseReceivedListener(openNotificationRoute);
-        Notifications.getLastNotificationResponseAsync()
-            .then((response) => {
-                if (response) openNotificationRoute(response);
-            })
-            .catch((error) => console.warn("Unable to open notification route:", error.message));
-
-        return () => subscription.remove();
-    }, [router]);
-
-    if (!fontsLoaded) return null;
+    if (!fontsLoaded && !fontError) return null;
 
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
@@ -133,6 +133,8 @@ export default function AuthLayout() {
                     <BottomSheetModalProvider>
                         <AndroidExitGuard />
                         <NotificationBadgeSync />
+                        <NotificationTapHandler />
+                        <LocationTrackingSync />
                         <Stack>
                             <Stack.Screen name="index" options={{ headerShown: false }} />
                             {/* Onboarding */}

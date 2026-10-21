@@ -1424,10 +1424,11 @@ const normalizeApiLead = (d, journey = [], follow_ups = [], meetings = []) => {
 
 export default function ProjectDetail() {
     const router = useRouter();
-    const { id, leadData } = useLocalSearchParams();
+    const { id, leadData, tab: notificationTab } = useLocalSearchParams();
     const projectId = Array.isArray(id) ? id[0] : id;
     const dispatch = useDispatch();
     const [activeTab, setActiveTab] = useState("overview");
+    useEffect(() => { if (["overview", "activity"].includes(notificationTab)) setActiveTab(notificationTab); }, [notificationTab]);
     const [activeActivityTab, setActiveActivityTab] = useState("followUp");
     const [activeSheet, setActiveSheet] = useState("followUp");
     const [submitting, setSubmitting] = useState(false);

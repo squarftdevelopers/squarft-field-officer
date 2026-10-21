@@ -1,3 +1,4 @@
+import { subscribeNavigation } from '../../services/liveLocation';
 import MapWithLayers from "../../components/MapWithLayers";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
@@ -180,8 +181,7 @@ export default function NavigateScreen() {
             await fetchDirections(origin, dest);
             setLoading(false);
 
-            locationWatchRef.current = await Location.watchPositionAsync(
-                { accuracy: Location.Accuracy.High, distanceInterval: 15 },
+            locationWatchRef.current = await subscribeNavigation(
                 (newLoc) => {
                     if (!mounted) return;
                     const updated = {
@@ -192,6 +192,7 @@ export default function NavigateScreen() {
                     advanceStep(updated);
                 },
             );
+            if (!mounted) locationWatchRef.current?.remove();
         })();
 
         return () => {

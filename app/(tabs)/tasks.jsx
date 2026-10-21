@@ -1,3 +1,4 @@
+import DutyLocationControl from '../../components/DutyLocationControl';
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import { router } from "expo-router";
@@ -147,6 +148,7 @@ export default function Tasks() {
                 </View>
 
                 <View className="-mt-3 flex-1 rounded-t-[18px] bg-white">
+                    <DutyLocationControl />
                     <View className="px-4 pt-4">
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 16 }}>
                             {taskStatusFilters.map((filter) => {
