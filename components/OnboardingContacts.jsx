@@ -5,7 +5,7 @@ import { updateStep1 } from '../store/slices/projectSlice';
 import { leadsAPI, projectMembersAPI } from '../services/api';
 
 const PEOPLE = [
-    { key: 'builder', label: 'Contact Person', name: 'contactPersonName', phone: 'contactPersonContact', token: 'builderVerifiedToken' },
+    { key: 'builder', label: 'Builder / Marketing Name', phoneLabel: 'Builder / Marketing Mobile', name: 'contactPersonName', phone: 'contactPersonContact', token: 'builderVerifiedToken' },
     { key: 'responsible', label: 'Responsible Person', name: 'responsiblePersonName', phone: 'responsiblePersonContact', token: 'responsibleVerifiedToken' },
 ];
 export default function OnboardingContacts({ errors = {} }) {
@@ -72,7 +72,7 @@ export default function OnboardingContacts({ errors = {} }) {
                         <TextInput value={step1[person.name] || ''} editable={!busy[person.key]} onChangeText={value => update({ [person.name]: value })}
                             placeholder="Full name" placeholderTextColor="#9CA3AF" className="h-12 rounded-xl border border-gray-200 bg-white px-4 text-[13px] font-lato text-gray-800" />
                         {errors[person.name] && <Text className="text-[11px] text-red-500 mt-1">{errors[person.name]}</Text>}
-                        <Text className="mt-2 mb-1.5 text-xs font-lato-bold text-black">{person.label} Mobile *</Text>
+                        <Text className="mt-2 mb-1.5 text-xs font-lato-bold text-black">{person.phoneLabel || `${person.label} Mobile`} *</Text>
                         <View className="h-12 flex-row items-center rounded-xl border border-gray-200 px-4">
                             <Text className="mr-2 border-r border-gray-200 pr-3 text-[13px] text-gray-700">+91</Text>
                             <TextInput value={step1[person.phone] || ''} editable={!busy[person.key]} keyboardType="phone-pad" maxLength={10} placeholder="eg. 7867986757" placeholderTextColor="#9CA3AF"

@@ -295,7 +295,7 @@ export default function AddProject() {
                     salesOfficerContact: (existingProject.salesOfficerContact || "").replace(/^\+91/, ""),
                     responsiblePersonName: existingProject.responsiblePerson || "",
                     responsiblePersonContact: (existingProject.responsiblePhoneNumber || "").replace(/^\+91/, ""),
-                    contactPersonName: existingProject.contactPerson || "",
+                    contactPersonName: existingProject.contactPerson || existingProject.developerName || "",
                     contactPersonContact: (existingProject.phoneNumber || "").replace(/^\+91/, ""),
                     otherNumber: existingProject.otherNumber || "",
                 }),
@@ -389,7 +389,7 @@ export default function AddProject() {
                                     pincode: lead.pincode || "",
                                     latitude: lead.latitude ?? null,
                                     longitude: lead.longitude ?? null,
-                                    contactPersonName: lead.contact_person || "",
+                                    contactPersonName: lead.contact_person || lead.builder_name || "",
                                     contactPersonContact: (lead.contact_number || lead.phoneNumber || "").replace(/^\+91/, ""),
                                     responsiblePersonName: lead.responsible_person_name || "",
                                     responsiblePersonContact: (lead.responsible_person_contact || "").replace(/^\+91/, ""),
@@ -493,11 +493,11 @@ export default function AddProject() {
             errors.responsiblePersonContact = 'Enter a valid 10-digit contact number';
         }
 
-        if (!nameValidator(values.contactPersonName)) errors.contactPersonName = 'Enter contact person name';
-        if (!/^[0-9]{10}$/.test(values.contactPersonContact || '')) errors.contactPersonContact = 'Enter a valid 10-digit contact person number';
-        if (!values.builderVerifiedToken) errors.builderVerifiedToken = 'Verify the contact person number';
+        if (!nameValidator(values.contactPersonName)) errors.contactPersonName = 'Enter Builder / Marketing name';
+        if (!/^[0-9]{10}$/.test(values.contactPersonContact || '')) errors.contactPersonContact = 'Enter a valid 10-digit Builder / Marketing Mobile';
+        if (!values.builderVerifiedToken) errors.builderVerifiedToken = 'Verify the Builder / Marketing Mobile';
         if (!values.responsibleVerifiedToken) errors.responsibleVerifiedToken = 'Verify the responsible person number';
-        if (values.contactPersonContact && values.contactPersonContact === values.responsiblePersonContact) errors.responsiblePersonContact = 'Use different numbers for contact and responsible persons';
+        if (values.contactPersonContact && values.contactPersonContact === values.responsiblePersonContact) errors.responsiblePersonContact = 'Use different numbers for builder/marketing and responsible persons';
         return { valid: Object.keys(errors).length === 0, errors };
     };
 

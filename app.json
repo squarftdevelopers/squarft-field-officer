@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "SquarFT Field Officer",
@@ -10,6 +11,7 @@
     "newArchEnabled": true,
     "owner": "squarft-team",
     "ios": {
+      "icon": "./assets/icons/app-icon.png",
       "supportsTablet": true,
       "bundleIdentifier": "com.squarft.fieldofficer",
       "config": {

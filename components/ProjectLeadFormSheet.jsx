@@ -959,7 +959,7 @@ export default function ProjectLeadFormSheet({ onClose }) {
                             />
 
                             <Field
-                                label="Builder / Developer Name *"
+                                label="Builder / Marketing Name *"
                                 placeholder="e.g. Shree Developers"
                                 value={form.builderName}
                                 onChangeText={setField("builderName")}
