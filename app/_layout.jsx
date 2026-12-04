@@ -129,7 +129,7 @@ export default function AuthLayout() {
         <GestureHandlerRootView style={{ flex: 1 }}>
             <Provider store={store}>
                 <SafeAreaProvider>
-                    <StatusBar style="dark" backgroundColor="transparent" translucent={true} />
+                    <StatusBar style="dark" />
                     <BottomSheetModalProvider>
                         <AndroidExitGuard />
                         <NotificationBadgeSync />

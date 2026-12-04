@@ -1,8 +1,7 @@
 import DutyLocationControl from '../../components/DutyLocationControl';
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
-import { router } from "expo-router";
-import { useFocusEffect } from "@react-navigation/native";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -136,7 +135,7 @@ export default function Tasks() {
 
     return (
         <View className="flex-1 bg-white">
-            <StatusBar style="light" backgroundColor={PURPLE} />
+            <StatusBar style="light" />
             <SafeAreaView className="flex-1 bg-[#4A43EC]" edges={["top"]}>
                 <View className="bg-[#4A43EC] px-4 pb-5 pt-3">
                     <View className="flex-row items-center justify-between">

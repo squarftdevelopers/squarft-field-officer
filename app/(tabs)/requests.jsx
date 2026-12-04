@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "@react-navigation/native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -115,7 +114,7 @@ export default function ProjectRequests() {
 
     return (
         <View className="flex-1 bg-white">
-            <StatusBar style="light" backgroundColor={PURPLE} />
+            <StatusBar style="light" />
             <SafeAreaView className="flex-1 bg-[#4A43EC]" edges={["top"]}>
                 <View className="bg-[#4A43EC] px-4 pb-6 pt-3">
                     <Text className="text-[20px] font-lato-bold text-white">Project Requests</Text>

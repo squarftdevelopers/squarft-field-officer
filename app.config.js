@@ -19,26 +19,14 @@ module.exports = ({ config }) => {
     plugins: [
       ...(config.plugins || []),
       "expo-asset",
-    ],
-
-    ios: {
-      ...config.ios,
-      config: {
-        ...config.ios?.config,
-        googleMapsApiKey,
-      },
-    },
-
-    android: {
-      ...config.android,
-      config: {
-        ...config.android?.config,
-        googleMaps: {
-          ...config.android?.config?.googleMaps,
-          apiKey: googleMapsApiKey,
+      [
+        "react-native-maps",
+        {
+          iosGoogleMapsApiKey: googleMapsApiKey,
+          androidGoogleMapsApiKey: googleMapsApiKey,
         },
-      },
-    },
+      ],
+    ],
 
     extra: {
       ...config.extra,
