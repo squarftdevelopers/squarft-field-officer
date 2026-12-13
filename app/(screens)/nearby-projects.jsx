@@ -1,3 +1,4 @@
+import { requestLocationAccess } from '../../services/locationConsent';
 import MapWithLayers from "../../components/MapWithLayers";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
@@ -194,9 +195,9 @@ export default function NearbyProjects() {
         setError("");
 
         try {
-            const permission = await Location.requestForegroundPermissionsAsync();
+            const permission = await requestLocationAccess();
 
-            if (!permission.granted) {
+            if (!permission?.granted) {
                 setProjects([]);
                 setError("Location permission is required to find nearby projects.");
                 return;

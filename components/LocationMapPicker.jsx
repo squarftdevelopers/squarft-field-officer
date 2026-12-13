@@ -1,3 +1,4 @@
+import { requestLocationAccess } from '../services/locationConsent';
 import MapWithLayers from "./MapWithLayers";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { View, Text, TextInput, TouchableOpacity, Platform, Modal, ActivityIndicator, Alert, Keyboard, ScrollView } from "react-native";
@@ -195,7 +196,8 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
 
     const locateDevice = useCallback(async () => {
         try {
-            const permission = await Location.requestForegroundPermissionsAsync();
+            const permission = await requestLocationAccess();
+            if (!permission) return null;
             if (permission.status !== 'granted') {
                 Alert.alert('Location permission', 'You can still choose a location by moving the map.');
                 return null;

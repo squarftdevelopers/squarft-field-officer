@@ -1,3 +1,4 @@
+import { requestLocationAccess } from '../../services/locationConsent';
 import React, { useState, useEffect, useCallback } from "react";
 import {
     View,
@@ -163,32 +164,15 @@ export default function LocationPermissionScreen() {
      */
     const handleStartDetection = useCallback(async () => {
         setViewState("detecting");
-        setDetectingStatus("Checking location services...");
+        setDetectingStatus("Requesting location access...");
 
         try {
-            // 1. Check if device-level location services (GPS toggle) is enabled
-            const servicesEnabled = await Location.hasServicesEnabledAsync();
-            if (!servicesEnabled) {
-                if (Platform.OS === "android") {
-                    try {
-                        await Location.enableNetworkProviderAsync();
-                    } catch {
-                        // User declined enabling GPS
-                    }
-                }
+            const permission = await requestLocationAccess();
+            if (!permission) {
+                setViewState("prompt");
+                return;
             }
-
-            // 2. Check & request foreground permission
-            setDetectingStatus("Requesting permission...");
-            const perm = await Location.getForegroundPermissionsAsync();
-            let finalStatus = perm.status;
-
-            if (finalStatus !== "granted") {
-                const requested = await Location.requestForegroundPermissionsAsync();
-                finalStatus = requested.status;
-            }
-
-            if (finalStatus !== "granted") {
+            if (!permission.granted) {
                 setViewState("prompt");
                 Alert.alert(
                     "Location Permission Required",
@@ -201,7 +185,19 @@ export default function LocationPermissionScreen() {
                 return;
             }
 
-            // 3. Acquire live GPS coordinates with fallback to last known
+            // Check if device-level location services (GPS toggle) is enabled
+            const servicesEnabled = await Location.hasServicesEnabledAsync();
+            if (!servicesEnabled) {
+                if (Platform.OS === "android") {
+                    try {
+                        await Location.enableNetworkProviderAsync();
+                    } catch {
+                        // User declined enabling GPS
+                    }
+                }
+            }
+
+            // Acquire live GPS coordinates with fallback to last known
             setDetectingStatus("Acquiring GPS coordinates...");
             let locationResult = null;
 

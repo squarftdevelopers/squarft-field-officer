@@ -1,3 +1,4 @@
+import { requestLocationAccess } from './locationConsent';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -84,7 +85,8 @@ async function configure() {
 export async function startTracking() {
     if (session) return state;
     if (Platform.OS==='web') throw new Error('Live duty tracking is available in the mobile app.');
-    const permission=await Location.requestForegroundPermissionsAsync();
+    const permission=await requestLocationAccess({ onDuty: true });
+    if (!permission) return null;
     if (!permission.granted) throw new Error('Allow location access to go on duty.');
     if (!await Location.hasServicesEnabledAsync()) throw new Error('Turn on device location services first.');
     // Invoked only after the officer explicitly accepts the on-duty explanation.

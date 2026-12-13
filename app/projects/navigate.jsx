@@ -1,3 +1,4 @@
+import { requestLocationAccess } from '../../services/locationConsent';
 import { subscribeNavigation } from '../../services/liveLocation';
 import MapWithLayers from "../../components/MapWithLayers";
 import { Ionicons } from "@expo/vector-icons";
@@ -133,8 +134,9 @@ export default function NavigateScreen() {
         let mounted = true;
 
         (async () => {
-            const { granted } = await Location.requestForegroundPermissionsAsync();
-            if (!granted) {
+            const permission = await requestLocationAccess();
+            if (!permission) { setLoading(false); return; }
+            if (!permission.granted) {
                 Alert.alert("Permission denied", "Location access is needed for navigation.");
                 setLoading(false);
                 return;

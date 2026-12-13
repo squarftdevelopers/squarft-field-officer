@@ -1,3 +1,4 @@
+import { requestLocationAccess } from '../../services/locationConsent';
 import { pickUpload } from "../../utils/pickUpload";
 import MapWithLayers from "../../components/MapWithLayers";
 import OnboardingContacts from "../../components/OnboardingContacts";
@@ -1877,8 +1878,9 @@ function Step1({ errors = {}, setErrors }) {
     const openMapPicker = async () => {
         setFetchingLocation(true);
         try {
-            const { granted } = await Location.requestForegroundPermissionsAsync();
-            if (!granted) {
+            const permission = await requestLocationAccess();
+            if (!permission) return;
+            if (!permission.granted) {
                 alert("Location permission denied. Please allow location access.");
                 return;
             }

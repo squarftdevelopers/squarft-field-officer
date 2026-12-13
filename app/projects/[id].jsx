@@ -1,3 +1,4 @@
+import { requestLocationAccess } from '../../services/locationConsent';
 import { pickUpload } from "../../utils/pickUpload";
 import { BottomSheetBackdrop, BottomSheetModal, BottomSheetScrollView, BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
@@ -394,7 +395,8 @@ function FollowUpForm({ project, onSave, submitting }) {
     const isPlayingVoiceNote = voicePlayerStatus.playing;
 
     const pickSitePhoto = async () => {
-        const locationPermission = await Location.requestForegroundPermissionsAsync();
+        const locationPermission = await requestLocationAccess();
+        if (!locationPermission) return;
         if (!locationPermission.granted) {
             Alert.alert("Location permission needed", "Site proof requires the capture location.");
             return;
