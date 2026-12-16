@@ -1,6 +1,5 @@
 import { useEffect } from "react";
-import { StyleSheet, View } from "react-native";
-import { Image } from "expo-image";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useRouter } from "expo-router";
 import { profileAPI, restoreAuthToken } from "../services/api";
@@ -63,11 +62,10 @@ export default function Index() {
     return (
         <View style={styles.container}>
             <StatusBar hidden />
-            <Image
-                source={require("../assets/images/splash-mobile.gif")}
-                style={StyleSheet.absoluteFill}
-                contentFit="contain"
-            />
+            <View style={styles.loadingContent}>
+                <ActivityIndicator size="large" color="#FFFFFF" />
+                <Text style={styles.loadingText}>Checking your account...</Text>
+            </View>
         </View>
     );
 }
@@ -76,5 +74,15 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: "#4848ff",
+    },
+    loadingContent: {
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    loadingText: {
+        marginTop: 14,
+        color: "#FFFFFF",
+        fontSize: 14,
     },
 });
