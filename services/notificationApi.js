@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolveNotificationRoute } from './notificationNavigation';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://192.168.0.107:3001';
+import { API_BASE_URL } from './apiConfig';
 const FIELD_OFFICER_NOTIFICATIONS_PATH = '/api/field-officer/notifications';
 
 async function request(path, token, options = {}) {

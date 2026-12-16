@@ -8,12 +8,18 @@
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
-      "channel": "development"
+      "channel": "development",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.squarft.com"
+      }
     },
     "preview": {
       "distribution": "internal",
       "environment": "preview",
       "channel": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.squarft.com"
+      },
       "android": {
         "buildType": "apk"
       }
@@ -21,6 +27,9 @@
     "production": {
       "environment": "production",
       "channel": "production",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.squarft.com"
+      },
       "autoIncrement": true
     },
     "production-apk": {

@@ -98,7 +98,7 @@ export default function OtpVerification() {
             }
             dispatch(clearOtp());
         } catch (error) {
-            Alert.alert("Verification Failed", error.response?.data?.message || "Invalid OTP");
+            Alert.alert("Verification Failed", error.response?.data?.message || error.message || "Invalid OTP");
         } finally {
             setLoading(false);
         }

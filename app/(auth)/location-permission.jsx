@@ -31,7 +31,7 @@ import {
     setLocation,
     setKycState,
 } from "../../store/slices/authSlice";
-import { profileAPI, setAuthToken } from "../../services/api";
+import { persistAuthUser, profileAPI, restoreAuthUser, setAuthToken } from "../../services/api";
 
 const locationIllustration = require("../../assets/images/location.jpg");
 const searchingIllustration = require("../../assets/images/searching.jpg");
@@ -266,6 +266,17 @@ export default function LocationPermissionScreen() {
 
             dispatch(setLocation(effectiveLocation));
             try {
+                const cachedUser = await restoreAuthUser();
+                await persistAuthUser({
+                    ...cachedUser,
+                    branch_id: chosen.id,
+                    branch_name: chosen.name,
+                    location: effectiveLocation,
+                });
+            } catch (cacheError) {
+                console.warn("Unable to persist assigned branch:", cacheError.message);
+            }
+            try {
                 const res = await profileAPI.getProfile();
                 if (res?.success && res.data?.profile?.kyc_status) {
                     dispatch(setKycState(res.data.profile.kyc_status));
@@ -283,7 +294,11 @@ export default function LocationPermissionScreen() {
     };
 
     const handleSignOut = async () => {
-        setAuthToken(null);
+        try {
+            await setAuthToken(null);
+        } catch (error) {
+            console.error("Unable to clear saved field officer session:", error.message);
+        }
         dispatch(logout());
         router.replace("/(auth)/login");
     };

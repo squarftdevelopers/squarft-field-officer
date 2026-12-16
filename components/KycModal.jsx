@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ export default function KycModal() {
     const [kyc, setKyc] = useState(null);
     const [checked, setChecked] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [fetchUnavailable, setFetchUnavailable] = useState(false);
     // Prefer the freshly fetched record once available. Redux starts as
     // "missing", so reading it first can flash the completion sheet for one
     // render before the server result is dispatched.
@@ -26,7 +27,7 @@ export default function KycModal() {
         || pathname.includes('login') || pathname.includes('register') || pathname.includes('otp-verification')
         || pathname.includes('location-permission');
     const isKycRoute = pathname.includes('kyc');
-    const visible = authChecked && isLoggedIn && checked && !approved && !authRoute && !isKycRoute;
+    const visible = authChecked && isLoggedIn && checked && !fetchUnavailable && !approved && !authRoute && !isKycRoute;
 
     const fetchKyc = useCallback(async () => {
         if (loading) return;
@@ -36,15 +37,29 @@ export default function KycModal() {
             const data = response?.data || { verification_status: 'missing' };
             setKyc(data);
             dispatch(setKycState(data.verification_status || 'missing'));
+            setFetchUnavailable(false);
+            setChecked(true);
         } catch (error) {
-            // Fail closed: an unavailable KYC service must never unlock the app.
-            setKyc({ verification_status: 'missing' });
-            dispatch(setKycState('missing'));
-            if (error?.response?.status !== 404) {
-                console.log('[KycModal] getMyKyc error:', error?.response?.data || error.message);
+            const statusCode = error?.response?.status;
+            if (statusCode === 404) {
+                setKyc({ verification_status: 'missing' });
+                dispatch(setKycState('missing'));
+                setFetchUnavailable(false);
+                setChecked(true);
+            } else if (statusCode === 401) {
+                try {
+                    await authAPI.logout();
+                } catch (logoutError) {
+                    console.error('[KycModal] Unable to clear expired session:', logoutError.message);
+                }
+                dispatch(clearOfficerProfile());
+                dispatch(logout());
+                router.replace('/(auth)/login');
+            } else {
+                setFetchUnavailable(true);
+                console.warn('[KycModal] Unable to verify KYC status:', error?.response?.data || error.message);
             }
         } finally {
-            setChecked(true);
             setLoading(false);
         }
     }, [dispatch, loading]);
@@ -52,6 +67,7 @@ export default function KycModal() {
     useEffect(() => {
         setKyc(null);
         setChecked(false);
+        setFetchUnavailable(false);
     }, [mobile]);
 
     useEffect(() => {
@@ -61,12 +77,23 @@ export default function KycModal() {
         if (authRoute || isKycRoute) {
             setKyc(null);
             setChecked(false);
+            setFetchUnavailable(false);
         }
     }, [authRoute, isKycRoute]);
 
     useEffect(() => {
-        if (authChecked && isLoggedIn && !authRoute && !isKycRoute && !checked && !loading) fetchKyc();
-    }, [authChecked, authRoute, checked, fetchKyc, isKycRoute, isLoggedIn, loading]);
+        if (authChecked && isLoggedIn && !authRoute && !isKycRoute && !checked && !loading && !fetchUnavailable) fetchKyc();
+    }, [authChecked, authRoute, checked, fetchKyc, fetchUnavailable, isKycRoute, isLoggedIn, loading]);
+
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', (nextState) => {
+            if (nextState !== 'active' || !authChecked || !isLoggedIn) return;
+            setFetchUnavailable(false);
+            setChecked(false);
+        });
+
+        return () => subscription.remove();
+    }, [authChecked, isLoggedIn]);
 
     const handleAction = async () => {
         if (submitted) return fetchKyc();
@@ -74,7 +101,11 @@ export default function KycModal() {
     };
 
     const handleLogout = async () => {
-        await authAPI.logout();
+        try {
+            await authAPI.logout();
+        } catch (error) {
+            console.error('[KycModal] Unable to clear saved session:', error.message);
+        }
         dispatch(clearOfficerProfile());
         dispatch(logout());
         router.replace('/(auth)/login');

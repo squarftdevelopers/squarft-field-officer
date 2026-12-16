@@ -1,22 +1,44 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerForPushNotificationsAsync } from './pushNotifications';
+import { API_BASE_URL } from './apiConfig';
 
 let authToken = null;
-export const setAuthToken = (token) => {
-  authToken = token || null;
-  const storageAction = token
-    ? AsyncStorage.setItem('authToken', token)
-    : AsyncStorage.removeItem('authToken');
-  storageAction.catch((error) => console.warn('Unable to persist auth token:', error.message));
+const AUTH_USER_KEY = 'authUser';
+
+export const setAuthToken = async (token, user) => {
+  if (!token) {
+    authToken = null;
+    await AsyncStorage.multiRemove(['authToken', AUTH_USER_KEY]);
+    return;
+  }
+
+  await AsyncStorage.setItem('authToken', token);
+  if (user) {
+    await AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+  }
+  authToken = token;
 };
 export const getAuthToken = () => authToken;
 export const restoreAuthToken = async () => {
   if (!authToken) authToken = await AsyncStorage.getItem('authToken');
   return authToken;
 };
+export const restoreAuthUser = async () => {
+  const savedUser = await AsyncStorage.getItem(AUTH_USER_KEY);
+  if (!savedUser) return null;
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://192.168.0.107:3001';
+  try {
+    return JSON.parse(savedUser);
+  } catch (error) {
+    console.warn('Unable to restore saved field officer profile:', error.message);
+    await AsyncStorage.removeItem(AUTH_USER_KEY);
+    return null;
+  }
+};
+export const persistAuthUser = async (user) => {
+  if (user) await AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+};
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -63,7 +85,7 @@ export const authAPI = {
   login: async (verified_token) => {
     const { data } = await api.post('/api/v1/field-officer/auth/login', { verified_token });
     if (data.token) {
-      setAuthToken(data.token);
+      await setAuthToken(data.token, data.user);
       registerForPushNotificationsAsync(data.token);
     }
     return data;
@@ -78,7 +100,7 @@ export const authAPI = {
       location: location || null,
     });
     if (data.token) {
-      setAuthToken(data.token);
+      await setAuthToken(data.token, data.user);
       registerForPushNotificationsAsync(data.token);
     }
     return data;
@@ -98,7 +120,7 @@ export const authAPI = {
   },
 
   logout: async () => {
-    setAuthToken(null);
+    await setAuthToken(null);
   },
 };
 
