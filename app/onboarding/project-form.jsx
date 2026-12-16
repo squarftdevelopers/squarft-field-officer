@@ -87,10 +87,13 @@ const subTypesData = {
 
 const bhkOptions = ["1 BHK", "2 BHK", "3 BHK", "4 BHK", "5 BHK", "5 BHK+"];
 const officeTypes = ["Co-working", "Ready to Move", "Bare Shell"];
-const areaUnits = [
-    'Sq-ft', 'Sq-yrd', 'Sq-m', 'Acre', 'Bigha', 
-    'Hectare', 'Guntha', 'Kanal', 'Marla', 'Biswa', 'Kottah'
-];
+const calculateAreaSqft = (length, width) => {
+    const parsedLength = Number(String(length ?? '').replace(/,/g, '').trim());
+    const parsedWidth = Number(String(width ?? '').replace(/,/g, '').trim());
+    if (!length || !width || !Number.isFinite(parsedLength) || !Number.isFinite(parsedWidth) || parsedLength <= 0 || parsedWidth <= 0) return '';
+    const area = parsedLength * parsedWidth;
+    return Number.isFinite(area) ? String(Number(area.toFixed(2))) : '';
+};
 
 const steps = [
     { id: 1, title: "Basic Details" },
@@ -629,6 +632,8 @@ export default function AddProject() {
                     officeType:     bhkLabel,
                     variantName:    variant.variant_name || '',
                     area:           variant.area_sqft != null ? String(variant.area_sqft) : '',
+                    length:         '',
+                    width:          '',
                     areaUnit:       variant.area_unit || unit?.area_unit || 'Sq-ft',
                     price:          variant.selling_price != null ? String(variant.selling_price) : '',
                     images:         normalizeImageList(variant.images),
@@ -670,6 +675,8 @@ export default function AddProject() {
                                 type: variant.category_type || variant.property_subtype || '',
                                 name: variant.variant_name || '',
                                 area: variant.area_sqft != null ? String(variant.area_sqft) : '',
+                                length: '',
+                                width: '',
                                 areaUnit: variant.area_unit || 'Sq-ft',
                                 price: variant.selling_price != null ? String(variant.selling_price) : '',
                                 color: RESUME_COLORS[configs.length % RESUME_COLORS.length],
@@ -1132,7 +1139,7 @@ export default function AddProject() {
                         // Group units by unique variant key (bhk/officeType + area + price)
                         const variantMap = {};
                         units.forEach((unit) => {
-                            const variantKey = `${unit.bhk || unit.officeType || 'standard'}_${unit.area}_${unit.price || '0'}`;
+                            const variantKey = `${unit.bhk || unit.officeType || 'standard'}_${unit.area}_${unit.areaUnit || 'Sq-ft'}_${unit.price || '0'}`;
                             if (!variantMap[variantKey]) {
                                 variantMap[variantKey] = { blueprint: unit, units: [] };
                             }
@@ -1240,7 +1247,7 @@ export default function AddProject() {
                         // 2. Map all units to their created variant_id and group by block
                         const blockMap = {};
                         units.forEach((unit) => {
-                            const variantKey = `${unit.bhk || unit.officeType || 'standard'}_${unit.area}_${unit.price || '0'}`;
+                            const variantKey = `${unit.bhk || unit.officeType || 'standard'}_${unit.area}_${unit.areaUnit || 'Sq-ft'}_${unit.price || '0'}`;
                             const dbVariantId = variantIdMap[variantKey];
                             if (!dbVariantId) return;
 
@@ -1556,6 +1563,15 @@ export default function AddProject() {
             
             // Check if all selected types have at least one assigned unit with data filled
             return step2.selectedTypes.some(type => {
+                const hasIncompleteOverride = (step3.builderData?.[type.id]?.sections || []).some(section => (
+                    Object.values(section.unitOverrides || {}).some(override => {
+                        const hasLength = Boolean(String(override.customLength || '').trim());
+                        const hasWidth = Boolean(String(override.customWidth || '').trim());
+                        return hasLength !== hasWidth || (hasLength && !calculateAreaSqft(override.customLength, override.customWidth));
+                    })
+                ));
+                if (hasIncompleteOverride) return true;
+
                 const configs = step3.unitConfigs[type.id] || [];
                 const assignedConfigs = configs.filter(u => u.isAssigned !== false);
                 if (assignedConfigs.length === 0) return true;
@@ -2227,6 +2243,8 @@ function Step2() {
         bhk: '',
         officeType: '',
         area: '',
+        length: '',
+        width: '',
         areaUnit: 'Sq-ft',
         amenities: [''],
         propertyNumber: '',
@@ -2244,6 +2262,8 @@ function Step2() {
             bhk: '',
             officeType: '',
             area: '',
+            length: '',
+            width: '',
             areaUnit: 'Sq-ft',
             amenities: [''],
             propertyNumber: '',
@@ -2546,6 +2566,8 @@ function Step3() {
                 type: '',
                 name: '',
                 area: '',
+                length: '',
+                width: '',
                 price: '',
                 color: nextColor,
                 images: [],
@@ -2601,7 +2623,18 @@ function Step3() {
                 if (!RANGE_BASED_SUB_TYPES.has(activeType?.subType) && sec.id !== prev.activeSectionId) return sec;
                 return {
                     ...sec,
-                    configs: sec.configs.map(c => c.id === cfgId ? { ...c, [field]: value } : c)
+                    configs: sec.configs.map(c => {
+                        if (c.id !== cfgId) return c;
+                        if (field === 'length' || field === 'width') {
+                            const dimensions = { ...c, [field]: value };
+                            return {
+                                ...dimensions,
+                                area: calculateAreaSqft(dimensions.length, dimensions.width),
+                                areaUnit: 'Sq-ft',
+                            };
+                        }
+                        return { ...c, [field]: value };
+                    })
                 };
             })
         }));
@@ -2844,6 +2877,9 @@ function Step3() {
             const currentOverrides = { ...activeSec.unitOverrides };
             const unitOverride = { ...(currentOverrides[key] || {}) };
             unitOverride[field] = value;
+            if (field === 'customLength' || field === 'customWidth') {
+                unitOverride.customArea = calculateAreaSqft(unitOverride.customLength, unitOverride.customWidth);
+            }
             currentOverrides[key] = unitOverride;
             return {
                 ...prev,
@@ -2854,7 +2890,7 @@ function Step3() {
 
     const handleDownloadFormat = async (type) => {
         try {
-            let headers = ['Sub Type', 'Property Number', 'Area', 'Area Unit'];
+            let headers = ['Sub Type', 'Property Number', 'Length (ft)', 'Width (ft)'];
             
             if (type.subType === 'apartment') {
                 headers.push('BHK', 'Tower', 'Floor');
@@ -2871,8 +2907,8 @@ function Step3() {
             const sampleRow = headers.map(h => {
                 if (h === 'Sub Type') return type.subType;
                 if (h === 'Property Number') return 'A-101';
-                if (h === 'Area') return '1200';
-                if (h === 'Area Unit') return 'Sq-ft';
+                if (h === 'Length (ft)') return '30';
+                if (h === 'Width (ft)') return '40';
                 if (h === 'BHK') return '2 BHK';
                 if (h === 'Tower') return 'Tower A';
                 if (h === 'Floor') return '1st';
@@ -2932,19 +2968,28 @@ function Step3() {
             const data = parseCSV(content);
             const unitConfigs = data
                 .filter(row => row['Property Number'])
-                .map(row => ({
-                    tower: row['Tower'] || '',
-                    floor: row['Floor'] || '',
-                    bhk: row['BHK'] || '',
-                    officeType: row['Office Type'] || '',
-                    area: row['Area'] || '',
-                    areaUnit: row['Area Unit'] || 'Sq-ft',
-                    price: row['Selling Price'] || '',
-                    amenities: [''],
-                    propertyNumber: row['Property Number'] || '',
-                    hasShop: false,
-                    extraCharges: [{ title: '', amount: '' }],
-                }));
+                .map(row => {
+                    const length = row['Length (ft)'] || '';
+                    const width = row['Width (ft)'] || '';
+                    const hasAnyDimensions = Boolean(length.trim() || width.trim());
+                    const calculatedArea = calculateAreaSqft(length, width);
+                    const area = calculatedArea || (hasAnyDimensions ? '' : row['Area'] || '');
+                    return {
+                        tower: row['Tower'] || '',
+                        floor: row['Floor'] || '',
+                        bhk: row['BHK'] || '',
+                        officeType: row['Office Type'] || '',
+                        length,
+                        width,
+                        area,
+                        areaUnit: calculatedArea || hasAnyDimensions ? 'Sq-ft' : (row['Area Unit'] || 'Sq-ft'),
+                        price: row['Selling Price'] || '',
+                        amenities: [''],
+                        propertyNumber: row['Property Number'] || '',
+                        hasShop: false,
+                        extraCharges: [{ title: '', amount: '' }],
+                    };
+                });
 
             dispatch(bulkUploadSubtype({ typeId: type.id, unitConfigs }));
             alert(`✓ ${totalUnits} units uploaded successfully for ${type.subType}.`);
@@ -3261,7 +3306,7 @@ function Step3() {
                                                     </View>
                                                     <Text className="text-[10px] text-gray-500 font-lato-medium mb-1.5" numberOfLines={1}>{cfg.name || 'Unnamed'}</Text>
                                                     <View className="flex-row items-center justify-between border-t border-gray-100 pt-1.5 mt-0.5">
-                                                        <Text className="text-[10px] font-lato-bold text-gray-700">{cfg.area ? `${cfg.area} ${activeType.subType === 'plot' ? 'sqyd' : 'sqft'}` : '0 sqft'}</Text>
+                                                        <Text className="text-[10px] font-lato-bold text-gray-700">{cfg.area ? `${cfg.area} ${cfg.areaUnit || 'Sq-ft'}` : '0 Sq-ft'}</Text>
                                                         <Text className="text-[10px] font-lato-bold text-[#4A43EC]">{cfg.price ? `₹${cfg.price}` : '₹0'}</Text>
                                                     </View>
                                                 </TouchableOpacity>
@@ -3426,17 +3471,41 @@ function Step3() {
 
                                                 <View className="flex-row gap-4">
                                                     <View className="flex-1">
-                                                        <Text className="text-[11px] font-lato-bold text-gray-500 mb-1.5">Area ({activeType.subType === 'plot' ? 'sqyd' : 'sqft'})</Text>
+                                                        <Text className="text-[11px] font-lato-bold text-gray-500 mb-1.5">Length (ft)</Text>
                                                         <View className="bg-white border border-gray-200 rounded-xl px-3 h-11 justify-center">
                                                             <TextInput
                                                                 className="text-xs text-gray-800 font-lato-medium"
-                                                                placeholder={activeType.subType === 'plot' ? 'eg. 150' : 'eg. 1150'}
+                                                                placeholder="eg. 30"
                                                                 placeholderTextColor="#9CA3AF"
                                                                 keyboardType="numeric"
-                                                                value={activeConfig.area}
-                                                                onChangeText={v => handleUpdateConfigField(activeConfig.id, 'area', v)}
+                                                                value={activeConfig.length || ''}
+                                                                onChangeText={v => handleUpdateConfigField(activeConfig.id, 'length', v)}
                                                                 style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
                                                             />
+                                                        </View>
+                                                    </View>
+                                                    <View className="flex-1">
+                                                        <Text className="text-[11px] font-lato-bold text-gray-500 mb-1.5">Width (ft)</Text>
+                                                        <View className="bg-white border border-gray-200 rounded-xl px-3 h-11 justify-center">
+                                                            <TextInput
+                                                                className="text-xs text-gray-800 font-lato-medium"
+                                                                placeholder="eg. 40"
+                                                                placeholderTextColor="#9CA3AF"
+                                                                keyboardType="numeric"
+                                                                value={activeConfig.width || ''}
+                                                                onChangeText={v => handleUpdateConfigField(activeConfig.id, 'width', v)}
+                                                                style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
+                                                            />
+                                                        </View>
+                                                    </View>
+                                                </View>
+                                                <View className="flex-row items-center gap-4">
+                                                    <View className="flex-1">
+                                                        <Text className="text-[11px] font-lato-bold text-gray-500 mb-1.5">Area (sq.ft.)</Text>
+                                                        <View className="bg-gray-50 border border-gray-200 rounded-xl px-3 h-11 justify-center">
+                                                            <Text className="text-xs text-gray-700 font-lato-medium">
+                                                                {calculateAreaSqft(activeConfig.length, activeConfig.width) || (!activeConfig.length && !activeConfig.width ? activeConfig.area : '') || 'Enter length and width'}
+                                                            </Text>
                                                         </View>
                                                     </View>
                                                     <View className="flex-1">
@@ -3769,16 +3838,39 @@ function Step3() {
 
                                                                 <View className="flex-row gap-4">
                                                                     <View className="flex-1">
-                                                                        <Text className="text-xs font-lato-bold text-gray-500 mb-1.5">Custom Area</Text>
+                                                                        <Text className="text-xs font-lato-bold text-gray-500 mb-1.5">Length (ft)</Text>
                                                                         <View className="bg-white border border-gray-200 rounded-xl px-4 h-12 justify-center">
                                                                             <TextInput
                                                                                 className="text-sm text-gray-800 font-lato-medium"
-                                                                                placeholder={assignedCfg.area || '0'}
+                                                                                placeholder="e.g. 30"
                                                                                 keyboardType="numeric"
-                                                                                value={override.customArea || ''}
-                                                                                onChangeText={v => handleUpdateOverride(selectedCompositeKey, 'customArea', v)}
+                                                                                value={override.customLength || ''}
+                                                                                onChangeText={v => handleUpdateOverride(selectedCompositeKey, 'customLength', v)}
                                                                                 style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
                                                                             />
+                                                                        </View>
+                                                                    </View>
+                                                                    <View className="flex-1">
+                                                                        <Text className="text-xs font-lato-bold text-gray-500 mb-1.5">Width (ft)</Text>
+                                                                        <View className="bg-white border border-gray-200 rounded-xl px-4 h-12 justify-center">
+                                                                            <TextInput
+                                                                                className="text-sm text-gray-800 font-lato-medium"
+                                                                                placeholder="e.g. 40"
+                                                                                keyboardType="numeric"
+                                                                                value={override.customWidth || ''}
+                                                                                onChangeText={v => handleUpdateOverride(selectedCompositeKey, 'customWidth', v)}
+                                                                                style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
+                                                                            />
+                                                                        </View>
+                                                                    </View>
+                                                                </View>
+                                                                <View className="flex-row gap-4">
+                                                                    <View className="flex-1">
+                                                                        <Text className="text-xs font-lato-bold text-gray-500 mb-1.5">Area (sq.ft.)</Text>
+                                                                        <View className="bg-gray-50 border border-gray-200 rounded-xl px-4 h-12 justify-center">
+                                                                            <Text className="text-sm text-gray-700 font-lato-medium">
+                                                                                {calculateAreaSqft(override.customLength, override.customWidth) || 'Use base variant area'}
+                                                                            </Text>
                                                                         </View>
                                                                     </View>
                                                                     <View className="flex-1">

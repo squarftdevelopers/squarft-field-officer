@@ -1,5 +1,13 @@
 import { createSlice } from '@reduxjs/toolkit';
 
+const calculateAreaSqft = (length, width) => {
+    const parsedLength = Number(String(length ?? '').replace(/,/g, '').trim());
+    const parsedWidth = Number(String(width ?? '').replace(/,/g, '').trim());
+    if (!length || !width || !Number.isFinite(parsedLength) || !Number.isFinite(parsedWidth) || parsedLength <= 0 || parsedWidth <= 0) return '';
+    const area = parsedLength * parsedWidth;
+    return Number.isFinite(area) ? String(Number(area.toFixed(2))) : '';
+};
+
 const initialState = {
     currentStep: 1,
     furthestStep: 1,
@@ -146,6 +154,8 @@ const projectSlice = createSlice({
                         bhk: '',
                         officeType: '',
                         area: '',
+                        length: '',
+                        width: '',
                         areaUnit: 'Sq-ft',
                         amenities: [''],
                         propertyNumber: '',
@@ -214,8 +224,10 @@ const projectSlice = createSlice({
                                 bhk: subType === 'office' ? (config.type || 'Co-working') : (config.type || '2 BHK'),
                                 officeType: subType === 'office' ? (config.type || 'Co-working') : '',
                                 variantName: config.name || '',
-                                area: (override.customArea || config.area || '0').toString(),
-                                areaUnit: subType === 'plot' ? 'Sq-yrd' : 'Sq-ft',
+                                area: (override.customArea || calculateAreaSqft(override.customLength, override.customWidth) || calculateAreaSqft(config.length, config.width) || config.area || '0').toString(),
+                                length: override.customLength || config.length || '',
+                                width: override.customWidth || config.width || '',
+                                areaUnit: (override.customLength && override.customWidth) || (config.length && config.width) ? 'Sq-ft' : (config.areaUnit || 'Sq-ft'),
                                 price: (override.customPrice || config.price || '').toString().replace(/,/g, ''),
                                 images: config.images || [],
                                 brochure: config.brochure || null,
