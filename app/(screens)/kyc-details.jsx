@@ -14,6 +14,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { kycAPI } from '../../services/api';
+import KycImageLightbox from '../../components/KycImageLightbox';
 
 const statusMeta = {
     verified: { icon: 'check-decagram-outline', color: '#16A34A', bg: '#DCFCE7', title: 'KYC Approved' },
@@ -23,11 +24,22 @@ const statusMeta = {
     rejected: { icon: 'alert-circle-outline', color: '#DC2626', bg: '#FEE2E2', title: 'KYC Rejected' },
 };
 
-const DocumentCard = ({ label, uri }) => (
+const DocumentCard = ({ label, uri, onPreview }) => (
     <View style={styles.docCard}>
         <Text style={styles.docLabel}>{label}</Text>
         {uri ? (
-            <Image source={{ uri }} style={styles.docImage} resizeMode="cover" />
+            <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`View ${label} full size`}
+                onPress={() => onPreview(uri)}
+                style={styles.docImageButton}
+            >
+                <Image source={{ uri }} style={styles.docImage} resizeMode="contain" />
+                <View style={styles.previewHint}>
+                    <MaterialCommunityIcons name="magnify-plus-outline" size={13} color="#FFFFFF" />
+                    <Text style={styles.previewHintText}>View full size</Text>
+                </View>
+            </Pressable>
         ) : (
             <View style={[styles.docImage, styles.docImagePlaceholder]}>
                 <MaterialCommunityIcons name="image-off-outline" size={22} color="#9CA3AF" />
@@ -48,6 +60,7 @@ export default function KycDetailsScreen() {
     const [kyc, setKyc] = useState(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [previewImage, setPreviewImage] = useState(null);
 
     const loadKyc = useCallback(async (showLoader = true) => {
         if (showLoader) setLoading(true);
@@ -116,10 +129,10 @@ export default function KycDetailsScreen() {
 
                     <Text style={styles.sectionTitle}>Uploaded Documents</Text>
                     <View style={styles.docGrid}>
-                        <DocumentCard label="Profile Photo / Selfie" uri={kyc.profile_photo_url} />
-                        <DocumentCard label="Aadhaar Front" uri={kyc.aadhar_front_url} />
-                        <DocumentCard label="Aadhaar Back" uri={kyc.aadhar_back_url} />
-                        <DocumentCard label="PAN Card" uri={kyc.pan_card_url} />
+                        <DocumentCard label="Profile Photo / Selfie" uri={kyc.profile_photo_url} onPreview={setPreviewImage} />
+                        <DocumentCard label="Aadhaar Front" uri={kyc.aadhar_front_url} onPreview={setPreviewImage} />
+                        <DocumentCard label="Aadhaar Back" uri={kyc.aadhar_back_url} onPreview={setPreviewImage} />
+                        <DocumentCard label="PAN Card" uri={kyc.pan_card_url} onPreview={setPreviewImage} />
                     </View>
 
                     <Text style={styles.sectionTitle}>Identity Details</Text>
@@ -135,6 +148,11 @@ export default function KycDetailsScreen() {
                     ) : null}
                 </ScrollView>
             )}
+            <KycImageLightbox
+                visible={Boolean(previewImage)}
+                uri={previewImage}
+                onClose={() => setPreviewImage(null)}
+            />
         </SafeAreaView>
     );
 }
@@ -157,8 +175,30 @@ const styles = StyleSheet.create({
     docGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 8 },
     docCard: { width: '48%', marginBottom: 16 },
     docLabel: { color: '#6B7280', fontSize: 11, fontWeight: '700', marginBottom: 6 },
-    docImage: { width: '100%', height: 110, borderRadius: 12, backgroundColor: '#F3F4F6' },
-    docImagePlaceholder: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E5E7EB', borderStyle: 'dashed' },
+    docImageButton: {
+        width: '100%',
+        height: 150,
+        borderRadius: 12,
+        overflow: 'hidden',
+        backgroundColor: '#F3F4F6',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    docImage: { width: '100%', height: '100%', borderRadius: 12, backgroundColor: '#F3F4F6' },
+    previewHint: {
+        position: 'absolute',
+        right: 6,
+        bottom: 6,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+        paddingHorizontal: 6,
+        paddingVertical: 4,
+        borderRadius: 12,
+        backgroundColor: 'rgba(17, 24, 39, 0.72)',
+    },
+    previewHintText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
+    docImagePlaceholder: { height: 150, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E5E7EB', borderStyle: 'dashed' },
     docPlaceholderText: { color: '#9CA3AF', fontSize: 10, marginTop: 4 },
     infoCard: { backgroundColor: '#F9FAFB', borderRadius: 14, borderWidth: 1, borderColor: '#F1F5F9', padding: 14, marginBottom: 24 },
     infoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
