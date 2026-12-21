@@ -13,6 +13,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import "../global.css";
 import { store } from '../store/store';
 import AnimatedSplashScreen from '../components/AnimatedSplashScreen';
+import AppUpdateChecker from "../components/AppUpdateChecker";
 import {
     useFonts,
     Lato_400Regular,
@@ -146,6 +147,7 @@ export default function AuthLayout() {
                             <Stack.Screen name="projects/navigate" options={{ headerShown: false }} />
                             <Stack.Screen name="new-acquisition" options={{ headerShown: false }} />
                         </Stack>
+                        <AppUpdateChecker enabled={!showAnimatedSplash} />
                         {showAnimatedSplash && (
                             <AnimatedSplashScreen onFinish={() => setShowAnimatedSplash(false)} />
                         )}
