@@ -22,7 +22,7 @@ import {
 } from "../../store/slices/authSlice";
 import { authAPI } from "../../services/api";
 
-const logo = require("../../assets/icons/app-icon.png");
+const logo = require("../../assets/icons/app-icon-internal.png");
 const COUNTRY_CODE = "+91";
 
 const cleanPhoneNumber = (val) => {

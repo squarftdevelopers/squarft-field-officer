@@ -6,7 +6,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { setOtpDigit, clearOtp, setLoggedIn, setKycState, setVerifiedToken, setOtpToken, setBranch } from "../../store/slices/authSlice";
 import { authAPI } from "../../services/api";
 
-const logo = require("../../assets/icons/app-icon.png");
+const logo = require("../../assets/icons/app-icon-internal.png");
 
 export default function OtpVerification() {
     const dispatch = useDispatch();
