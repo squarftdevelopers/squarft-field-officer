@@ -85,7 +85,33 @@ const subTypesData = {
     ]
 };
 
-const bhkOptions = ["1 BHK", "2 BHK", "3 BHK", "4 BHK", "5 BHK", "5 BHK+"];
+const bhkOptions = ["1 BHK", "2 BHK", "3 BHK", "4 BHK", "5 BHK", "5+ BHK"];
+const needsBhk = type => ['apartment', 'villa', 'rowhouse'].includes(type);
+const normalizeBhk = value => {
+    const match = String(value || '').trim().match(/^([1-5])\s*(\+)?\s*(?:bhk|bedrooms?)?\s*(\+)?$/i);
+    if (!match) return '';
+    const label = match[1] + (match[2] || match[3] ? '+' : '') + ' BHK';
+    return bhkOptions.includes(label) ? label : '';
+};
+
+function BhkSelector({ value, onChange }) {
+    const [open, setOpen] = useState(false);
+    return <View>
+        <Text className="text-[11px] font-lato-bold text-gray-500 mb-1.5">BHK Type *</Text>
+        <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: open }}
+            className="flex-row items-center justify-between bg-white border border-gray-200 rounded-xl px-3 h-11"
+            onPress={() => setOpen(!open)}>
+            <Text className="text-xs font-lato-bold text-gray-800">{normalizeBhk(value) || 'Select BHK'}</Text>
+            <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="#4A43EC" />
+        </TouchableOpacity>
+        {open && <View className="mt-1 bg-white border border-gray-200 rounded-xl overflow-hidden">
+            {bhkOptions.map(option => <TouchableOpacity key={option} onPress={() => { onChange(option); setOpen(false); }}
+                className={normalizeBhk(value) === option ? 'bg-indigo-50 px-3 py-3' : 'px-3 py-3'}>
+                <Text className="text-xs font-lato-bold text-indigo-700">{option}</Text>
+            </TouchableOpacity>)}
+        </View>}
+    </View>;
+}
 const officeTypes = ["Co-working", "Ready to Move", "Bare Shell"];
 const calculateAreaSqft = (length, width) => {
     const parsedLength = Number(String(length ?? '').replace(/,/g, '').trim());
@@ -628,6 +654,7 @@ export default function AddProject() {
                 return {
                     tower:          unit?.block_name || '',
                     floor:          unit?.floor != null ? String(unit.floor) : '',
+                    variantId: variant.id,
                     bhk:            bhkLabel,
                     officeType:     bhkLabel,
                     variantName:    variant.variant_name || '',
@@ -672,7 +699,8 @@ export default function AddProject() {
                             variantToConfigId[variant.id] = cfgId;
                             configs.push({
                                 id: cfgId,
-                                type: variant.category_type || variant.property_subtype || '',
+                                variantId: variant.id,
+                                type: needsBhk(variant.property_subtype) ? normalizeBhk(variant.category_type || variant.bedrooms) : variant.category_type || variant.property_subtype || '',
                                 name: variant.variant_name || '',
                                 area: variant.area_sqft != null ? String(variant.area_sqft) : '',
                                 length: '',
@@ -1138,8 +1166,12 @@ export default function AddProject() {
 
                         // Group units by unique variant key (bhk/officeType + area + price)
                         const variantMap = {};
+                        const variantKeyFor = unit => JSON.stringify([
+                            ...(needsBhk(type.subType) ? [unit.variantId, unit.variantName] : []),
+                            unit.bhk || unit.officeType || 'standard', unit.area, unit.areaUnit || 'Sq-ft', unit.price || '0',
+                        ]);
                         units.forEach((unit) => {
-                            const variantKey = `${unit.bhk || unit.officeType || 'standard'}_${unit.area}_${unit.areaUnit || 'Sq-ft'}_${unit.price || '0'}`;
+                            const variantKey = variantKeyFor(unit);
                             if (!variantMap[variantKey]) {
                                 variantMap[variantKey] = { blueprint: unit, units: [] };
                             }
@@ -1223,7 +1255,8 @@ export default function AddProject() {
                                 }
 
                                 const variantPayload = {
-                                    category_type:    blueprint.bhk || blueprint.officeType || type.subType,
+                                    variant_id: needsBhk(type.subType) ? blueprint.variantId : undefined,
+                                    category_type:    needsBhk(type.subType) ? normalizeBhk(blueprint.bhk) : blueprint.bhk || blueprint.officeType || type.subType,
                                     variant_name:     blueprint.variantName || blueprint.bhk || blueprint.officeType || 'Standard',
                                     area_sqft:        parseFloat(blueprint.area) || 0,
                                     area_unit:        blueprint.areaUnit || 'Sq-ft',
@@ -1247,7 +1280,7 @@ export default function AddProject() {
                         // 2. Map all units to their created variant_id and group by block
                         const blockMap = {};
                         units.forEach((unit) => {
-                            const variantKey = `${unit.bhk || unit.officeType || 'standard'}_${unit.area}_${unit.areaUnit || 'Sq-ft'}_${unit.price || '0'}`;
+                            const variantKey = variantKeyFor(unit);
                             const dbVariantId = variantIdMap[variantKey];
                             if (!dbVariantId) return;
 
@@ -1578,8 +1611,8 @@ export default function AddProject() {
 
                 return assignedConfigs.some(unit => {
                     if (!unit.area) return true;
-                    if (type.subType === 'apartment' && (!unit.tower || !unit.floor || !unit.bhk)) return true;
-                    if ((type.subType === 'villa' || type.subType === 'rowhouse') && !unit.bhk) return true;
+                    if (type.subType === 'apartment' && (!unit.tower || !unit.floor || !normalizeBhk(unit.bhk))) return true;
+                    if ((type.subType === 'villa' || type.subType === 'rowhouse') && !normalizeBhk(unit.bhk)) return true;
                     if (type.subType === 'office' && !unit.officeType) return true;
                     return false;
                 });
@@ -2978,7 +3011,7 @@ function Step3() {
                     return {
                         tower: row['Tower'] || '',
                         floor: row['Floor'] || '',
-                        bhk: row['BHK'] || '',
+                        bhk: normalizeBhk(row['BHK']),
                         officeType: row['Office Type'] || '',
                         length,
                         width,
@@ -3322,17 +3355,22 @@ function Step3() {
                                                 </Text>
                                                 <View className="flex-row gap-4">
                                                     <View className="flex-1">
+                                                        {needsBhk(activeType.subType) ? (
+                                                            <BhkSelector key={activeConfig.id} value={activeConfig.type}
+                                                                onChange={value => handleUpdateConfigField(activeConfig.id, 'type', value)} />
+                                                        ) : <>
                                                         <Text className="text-[11px] font-lato-bold text-gray-500 mb-1.5">Category / Type</Text>
                                                         <View className="bg-white border border-gray-200 rounded-xl px-3 h-11 justify-center">
                                                             <TextInput
                                                                 className="text-xs text-gray-800 font-lato-medium"
-                                                                placeholder={activeType.subType === 'office' ? 'eg. Co-working' : (activeType.subType === 'plot' ? 'eg. Standard Plot' : 'eg. 2 BHK')}
+                                                                placeholder={activeType.subType === 'office' ? 'eg. Co-working' : (activeType.subType === 'plot' ? 'eg. Standard Plot' : 'eg. Standard')}
                                                                 placeholderTextColor="#9CA3AF"
                                                                 value={activeConfig.type}
                                                                 onChangeText={v => handleUpdateConfigField(activeConfig.id, 'type', v)}
                                                                 style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
                                                             />
                                                         </View>
+                                                        </>}
                                                     </View>
                                                     <View className="flex-1">
                                                         <Text className="text-[11px] font-lato-bold text-gray-500 mb-1.5">Variant Name</Text>
