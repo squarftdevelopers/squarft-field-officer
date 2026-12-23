@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { supportApi } from "../../services/supportApi";
+import SuccessNotice from "../../components/SuccessNotice";
 
 const FIELD_CATEGORIES = [
   "Lead Assignment & Acquisition",
@@ -23,6 +24,7 @@ export default function FieldOfficerContactScreen() {
   const [referenceId, setReferenceId] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
   const handleOpenEmail = () => {
     Linking.openURL("mailto:support@squarft.com?subject=Squar%20FT%20Field%20Officer%20Support");
@@ -56,20 +58,10 @@ export default function FieldOfficerContactScreen() {
       });
 
       const ticketCode = res?.data?.ticketCode || res?.data?.ticket_code || 'Recorded';
-      Alert.alert(
-        "Field Ticket Logged",
-        `Your request under category "${selectedCategory}" has been submitted successfully.\n\nTicket Code: ${ticketCode}\n\nYour territory coordinator will respond shortly.`,
-        [
-          {
-            text: "OK",
-            onPress: () => {
-              setSubject("");
-              setReferenceId("");
-              setMessage("");
-            }
-          }
-        ]
-      );
+      setSuccessMessage(`Field ticket logged · ${ticketCode}`);
+      setSubject("");
+      setReferenceId("");
+      setMessage("");
     } catch (error) {
       Alert.alert(
         "Submission Failed",
@@ -82,6 +74,7 @@ export default function FieldOfficerContactScreen() {
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-[#F8F9FE]">
+      <SuccessNotice message={successMessage} onHide={() => setSuccessMessage("")} />
       {/* Top Header */}
       <View className="flex-row items-center justify-between px-5 py-4 bg-white border-b border-gray-100">
         <Pressable

@@ -21,6 +21,7 @@ import { fetchOfficerProfile } from "../../store/slices/profileSlice";
 import { leadsAPI } from "../../services/api";
 import { mapNotificationResponse, notificationApi } from "../../services/notificationApi";
 import { setNotifications } from "../../store/slices/notificationSlice";
+import SuccessNotice from "../../components/SuccessNotice";
 import {
     markProjectContacted,
     selectAllProjectFollowUps,
@@ -224,6 +225,7 @@ export default function Home() {
           ];
 
     const [refreshing, setRefreshing] = useState(false);
+    const [successMessage, setSuccessMessage] = useState("");
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
@@ -266,7 +268,7 @@ export default function Home() {
         
         try {
             await leadsAPI.updateFollowUpCompletion(item.projectId, item.id, true);
-            Alert.alert("Success", "Follow-up marked as done");
+            setSuccessMessage("Follow-up marked as done");
             // Refresh dashboard to update the UI
             dispatch(fetchDashboard());
         } catch (error) {
@@ -284,7 +286,7 @@ export default function Home() {
         
         try {
             await leadsAPI.updateMeetingCompletion(item.projectId, item.id, true);
-            Alert.alert("Success", "Meeting marked as done");
+            setSuccessMessage("Meeting marked as done");
             // Refresh dashboard to update the UI
             dispatch(fetchDashboard());
         } catch (error) {
@@ -301,6 +303,7 @@ export default function Home() {
 
     return (
         <View className="flex-1 bg-[#4A43EC]">
+            <SuccessNotice message={successMessage} onHide={() => setSuccessMessage("")} />
             <StatusBar style="dark" />
             <SafeAreaView className="rounded-b-[20px] bg-white" edges={["top"]}>
                 {loading && !profile ? (

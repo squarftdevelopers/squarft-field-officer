@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TouchableOp
 import { SafeAreaView } from "react-native-safe-area-context";
 import { taskStatusFilters } from "../../data/tasksData";
 import { tasksAPI } from "../../services/api";
+import SuccessNotice from "../../components/SuccessNotice";
 
 const PURPLE = "#4A43EC";
 
@@ -78,6 +79,7 @@ export default function Tasks() {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [completingTaskId, setCompletingTaskId] = useState(null);
+    const [successMessage, setSuccessMessage] = useState("");
 
     const fetchTasks = useCallback(async (isSilent = false) => {
         if (!isSilent) setLoading(true);
@@ -124,7 +126,7 @@ export default function Tasks() {
                         : task
                 )
             );
-            Alert.alert("Task completed", "The admin panel has been updated.");
+            setSuccessMessage("Task completed");
         } catch (err) {
             console.log("Error completing task:", err?.response?.data || err.message);
             Alert.alert("Could not complete task", err?.response?.data?.message || err.message);
@@ -135,6 +137,7 @@ export default function Tasks() {
 
     return (
         <View className="flex-1 bg-white">
+            <SuccessNotice message={successMessage} onHide={() => setSuccessMessage("")} />
             <StatusBar style="light" />
             <SafeAreaView className="flex-1 bg-[#4A43EC]" edges={["top"]}>
                 <View className="bg-[#4A43EC] px-4 pb-5 pt-3">

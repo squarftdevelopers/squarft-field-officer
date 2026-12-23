@@ -124,7 +124,7 @@ export default function OtpVerification() {
             dispatch(setOtpToken(response.otp_token));
             dispatch(clearOtp());
             inputs.current[0]?.focus();
-            Alert.alert("Success", "OTP sent successfully");
+            // Resend success is indicated by the existing OTP sent status in the screen.
         } catch (error) {
             Alert.alert("Error", error.response?.data?.message || "Unable to resend OTP");
         } finally {

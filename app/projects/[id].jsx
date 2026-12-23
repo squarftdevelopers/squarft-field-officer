@@ -28,6 +28,7 @@ import {
     selectProjectById,
 } from "../../store/slices/projectsSlice";
 import { leadsAPI } from "../../services/api";
+import SuccessNotice from "../../components/SuccessNotice";
 
 const typeStyles = {
     Hot: { bg: "#FEE2E2", text: "#B91C1C" },
@@ -1435,6 +1436,7 @@ export default function ProjectDetail() {
     const [activeSheet, setActiveSheet] = useState("followUp");
     const [submitting, setSubmitting] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
+    const [successMessage, setSuccessMessage] = useState("");
     const bottomSheetRef = useRef(null);
     const sheetSnapPoints = useMemo(() => ["92%"], []);
     const reduxProject = useSelector((state) => selectProjectById(state, projectId));
@@ -1751,7 +1753,7 @@ export default function ProjectDetail() {
                     });
                 }
                 dispatch(markProjectActivityDone({ projectId, activityType, activityId }));
-                Alert.alert("Done", activityType === "followUp" ? "Follow-up marked as completed." : "Meeting marked as completed.");
+                setSuccessMessage(activityType === "followUp" ? "Follow-up marked as completed" : "Meeting marked as completed");
             } catch (err) {
                 console.log("markActivityDone error", err?.response?.data || err?.message);
                 Alert.alert("Failed", err?.response?.data?.message || "Could not mark as done. Please try again.");
@@ -1804,6 +1806,7 @@ export default function ProjectDetail() {
     return (
         <>
             <View className="flex-1 bg-white">
+                <SuccessNotice message={successMessage} onHide={() => setSuccessMessage("")} />
                 <StatusBar style="light" />
                 <SafeAreaView className="flex-1 bg-[#4A43EC]" edges={["top"]}>
                     <View className="bg-[#4A43EC] px-4 pb-3 pt-1">
