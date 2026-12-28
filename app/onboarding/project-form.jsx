@@ -1,6 +1,5 @@
-import { requestLocationAccess } from '../../services/locationConsent';
 import { pickUpload } from "../../utils/pickUpload";
-import MapWithLayers from "../../components/MapWithLayers";
+import LocationMapPicker from "../../components/LocationMapPicker";
 import OnboardingContacts from "../../components/OnboardingContacts";
 /* eslint-disable no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -27,7 +26,6 @@ import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { Stack, router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import * as DocumentPicker from "expo-document-picker";
-import * as Location from "expo-location";
 import { useDispatch, useSelector } from "react-redux";
 import {
     setStep,
@@ -52,8 +50,6 @@ import { projectFormApi, leadsAPI } from "../../services/api";
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
-import MapView, { PROVIDER_GOOGLE } from "../../components/MapView";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 const { width } = Dimensions.get("window");
 
@@ -1851,27 +1847,7 @@ export default function AddProject() {
 function Step1({ errors = {}, setErrors }) {
     const dispatch = useDispatch();
     const { step1 } = useSelector((state) => state.project);
-    const [fetchingLocation, setFetchingLocation] = useState(false);
     const [mapModalVisible, setMapModalVisible] = useState(false);
-    const [mapRegion, setMapRegion] = useState({
-        latitude: 22.7196,
-        longitude: 75.8577,
-        latitudeDelta: 0.005,
-        longitudeDelta: 0.005,
-    });
-    const [markerCoordinate, setMarkerCoordinate] = useState({
-        latitude: 22.7196,
-        longitude: 75.8577,
-    });
-    const [resolvingAddress, setResolvingAddress] = useState(false);
-    const [previewAddress, setPreviewAddress] = useState("");
-    const [tempAddressDetails, setTempAddressDetails] = useState({
-        location: "",
-        city: "",
-        state: "",
-        pincode: "",
-    });
-    const mapRef = useRef(null);
 
     const updateField = (field, value) => {
         dispatch(updateStep1({ [field]: value }));
@@ -1885,102 +1861,16 @@ function Step1({ errors = {}, setErrors }) {
         }
     };
 
-    const reverseGeocode = async (latitude, longitude) => {
-        setResolvingAddress(true);
-        try {
-            const [address] = await Location.reverseGeocodeAsync({ latitude, longitude });
-            if (address) {
-                const parts = [address.name, address.street, address.district].filter(Boolean);
-                const fullLocation = parts.join(', ') || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-                setPreviewAddress(fullLocation);
-                setTempAddressDetails({
-                    location: fullLocation,
-                    city: address.city || address.subregion || "",
-                    state: address.region || "",
-                    pincode: address.postalCode || "",
-                });
-            } else {
-                const fallback = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-                setPreviewAddress(fallback);
-                setTempAddressDetails({
-                    location: fallback,
-                    city: "",
-                    state: "",
-                    pincode: "",
-                });
-            }
-        } catch (err) {
-            console.warn("Reverse geocoding error:", err);
-            const fallback = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-            setPreviewAddress(fallback);
-            setTempAddressDetails({
-                location: fallback,
-                city: "",
-                state: "",
-                pincode: "",
-            });
-        } finally {
-            setResolvingAddress(false);
-        }
-    };
+    const openMapPicker = () => setMapModalVisible(true);
 
-    const openMapPicker = async () => {
-        setFetchingLocation(true);
-        try {
-            const permission = await requestLocationAccess();
-            if (!permission) return;
-            if (!permission.granted) {
-                alert("Location permission denied. Please allow location access.");
-                return;
-            }
-            let lat = 22.7196;
-            let lng = 75.8577;
-            try {
-                const loc = await Location.getCurrentPositionAsync({
-                    accuracy: Location.Accuracy.Balanced,
-                    timeout: 7000,
-                });
-                lat = loc.coords.latitude;
-                lng = loc.coords.longitude;
-            } catch (posErr) {
-                console.warn("Failed to get current location coordinates, using default:", posErr.message);
-            }
-
-            const initialCoord = { latitude: lat, longitude: lng };
-            setMarkerCoordinate(initialCoord);
-            setMapRegion({
-                latitude: lat,
-                longitude: lng,
-                latitudeDelta: 0.005,
-                longitudeDelta: 0.005,
-            });
-            setMapModalVisible(true);
-            reverseGeocode(lat, lng);
-        } catch (e) {
-            console.error("openMapPicker Error:", e);
-            alert("Could not load map.");
-        } finally {
-            setFetchingLocation(false);
-        }
-    };
-
-    const handleConfirmLocation = () => {
-        updateField('location', tempAddressDetails.location);
-        if (tempAddressDetails.city) updateField('city', tempAddressDetails.city);
-        if (tempAddressDetails.state) updateField('state', tempAddressDetails.state);
-        if (tempAddressDetails.pincode) updateField('pincode', tempAddressDetails.pincode);
-        updateField('latitude', markerCoordinate.latitude);
-        updateField('longitude', markerCoordinate.longitude);
+    const confirmMapLocation = (point) => {
+        updateField('location', point.location);
+        if (point.city) updateField('city', point.city);
+        if (point.state) updateField('state', point.state);
+        if (point.pincode) updateField('pincode', point.pincode);
+        updateField('latitude', point.latitude);
+        updateField('longitude', point.longitude);
         setMapModalVisible(false);
-    };
-
-    const handleMapRegionChangeComplete = (region) => {
-        const coordinate = {
-            latitude: region.latitude,
-            longitude: region.longitude,
-        };
-        setMarkerCoordinate(coordinate);
-        reverseGeocode(region.latitude, region.longitude);
     };
 
     const projectNameRef = useRef(null);
@@ -1995,74 +1885,18 @@ function Step1({ errors = {}, setErrors }) {
 
     return (
         <View className="gap-6">
-            {/* Map Picker Modal */}
-            <Modal
-                animationType="slide"
-                transparent={false}
+            <LocationMapPicker
                 visible={mapModalVisible}
-                onRequestClose={() => setMapModalVisible(false)}
-            >
-                <SafeAreaView className="flex-1 bg-white" edges={["top", "bottom"]}>
-                    {/* Modal Header */}
-                    <View className="flex-row items-center border-b border-gray-100 px-4 py-3 bg-white justify-between">
-                        <TouchableOpacity
-                            onPress={() => setMapModalVisible(false)}
-                            className="h-8 w-8 items-center justify-center rounded-lg bg-gray-100"
-                        >
-                            <Ionicons name="close" size={18} color="#111827" />
-                        </TouchableOpacity>
-                        <Text className="text-[15px] font-lato-bold text-[#0F172A]">Pick Project Location</Text>
-                        <View style={{ width: 32 }} />
-                    </View>
-
-                    {/* Map Area */}
-                    <View className="flex-1 relative">
-                        <MapWithLayers component={MapView} layersTop={12}
-                            ref={mapRef}
-                            provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-                            initialRegion={mapRegion}
-                            onRegionChangeComplete={handleMapRegionChangeComplete}
-                            style={{ flex: 1 }}
-                            showsUserLocation
-                            showsMyLocationButton
-                        />
-
-                        {/* Fixed Center Pin */}
-                        <View
-                            pointerEvents="none"
-                            className="absolute inset-0 items-center justify-center"
-                            style={{ top: -20 }}
-                        >
-                            <View className="h-11 w-11 items-center justify-center rounded-full bg-white shadow-lg border border-gray-100">
-                                {resolvingAddress ? (
-                                    <ActivityIndicator color="#4A43EC" size="small" />
-                                ) : (
-                                    <Ionicons name="location" size={26} color="#4A43EC" />
-                                )}
-                            </View>
-                            <View className="h-1.5 w-1.5 rounded-full bg-[#4A43EC]/40 mt-1" />
-                        </View>
-
-                        {/* Bottom Floating Card */}
-                        <View className="absolute bottom-5 left-4 right-4 bg-white rounded-2xl p-4 shadow-xl border border-gray-100">
-                            <Text className="text-[10px] font-lato-bold uppercase tracking-[1px] text-gray-400 mb-1">Pinpoint Location Address</Text>
-                            <Text className="text-xs font-lato-bold text-gray-800 leading-5 mb-4" numberOfLines={2}>
-                                {resolvingAddress ? "Resolving address details..." : previewAddress || "Pin point location on the map..."}
-                            </Text>
-
-                            <TouchableOpacity
-                                onPress={handleConfirmLocation}
-                                disabled={resolvingAddress}
-                                className="h-12 w-full bg-[#4A43EC] rounded-xl flex-row items-center justify-center"
-                                style={resolvingAddress ? { opacity: 0.6 } : null}
-                            >
-                                <Ionicons name="checkmark-circle-outline" size={16} color="white" />
-                                <Text className="text-white text-xs font-lato-bold ml-1.5">Confirm Pin Location</Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-                </SafeAreaView>
-            </Modal>
+                initialAddress={{
+                    location: step1.location,
+                    city: step1.city,
+                    state: step1.state,
+                    pincode: step1.pincode,
+                }}
+                onClose={() => setMapModalVisible(false)}
+                onConfirm={confirmMapLocation}
+                confirmLabel="Confirm location"
+            />
 
             {/* Project Name */}
             <View>
@@ -2102,14 +1936,10 @@ function Step1({ errors = {}, setErrors }) {
                     />
                     <TouchableOpacity
                         onPress={openMapPicker}
-                        disabled={fetchingLocation}
                         activeOpacity={0.7}
                         className="w-7 h-7 rounded-lg bg-[#EBEAFF] items-center justify-center"
                     >
-                        {fetchingLocation
-                            ? <ActivityIndicator size={12} color="#4A43EC" />
-                            : <Ionicons name="map-outline" size={15} color="#4A43EC" />
-                        }
+                        <Ionicons name="map-outline" size={15} color="#4A43EC" />
                     </TouchableOpacity>
                 </Pressable>
                 {errors.location && (
