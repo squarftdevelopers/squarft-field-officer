@@ -179,12 +179,31 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
     const [searching, setSearching] = useState(false);
     const [showResults, setShowResults] = useState(false);
 
+    // Keep only the current pin within this opening. Never round across entrances.
+    const initialAddressRef = useRef(initialAddress);
+    useEffect(() => { initialAddressRef.current = initialAddress; }, [initialAddress]);
+    const pinRef = useRef(null);
+    const lookupPin = useCallback((latitude, longitude) => {
+        const current = pinRef.current;
+        if (current && current.latitude === latitude && current.longitude === longitude) {
+            return current.promise;
+        }
+        const pin = { latitude, longitude };
+        pin.promise = fetchAddressFromCoordinates(latitude, longitude);
+        pinRef.current = pin;
+        const reset = () => {
+            if (pinRef.current === pin) pinRef.current = null;
+        };
+        pin.promise.then(result => { if (!result?.location) reset(); }, reset);
+        return pin.promise;
+    }, []);
+
     const resolveAddress = useCallback(async (nextRegion) => {
         const requestId = ++geocodeRequestRef.current;
         setLoading(true);
         setAddress(null);
         try {
-            const result = await fetchAddressFromCoordinates(nextRegion.latitude, nextRegion.longitude);
+            const result = await lookupPin(nextRegion.latitude, nextRegion.longitude);
             if (mountedRef.current && requestId === geocodeRequestRef.current) setAddress(result);
         } catch (error) {
             console.log('[MAP PICKER] Reverse geocoding failed:', error);
@@ -192,7 +211,7 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
         } finally {
             if (mountedRef.current && requestId === geocodeRequestRef.current) setLoading(false);
         }
-    }, []);
+    }, [lookupPin]);
 
     const locateDevice = useCallback(async () => {
         try {
@@ -217,10 +236,15 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
 
     useEffect(() => {
         if (!visible) return;
+        let closed = false;
+        const opening = initialAddressRef.current;
+        pinRef.current = null;
         mountedRef.current = true;
         setMapReady(false);
+        setLoading(false);
+        setSearching(false);
         setMode("current");
-        setAddress(initialAddress?.location ? initialAddress : null);
+        setAddress(opening?.location ? opening : null);
         setSearchQuery("");
         setSearchResults([]);
         setShowResults(false);
@@ -230,14 +254,21 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
 
         (async () => {
             const nextRegion = await locateDevice();
-            if (!mountedRef.current) return;
+            if (closed || !mountedRef.current) return;
             setLocating(false);
             const regionToUse = nextRegion || DEFAULT_MAP_REGION;
             setRegion(regionToUse);
             if (nextRegion) mapRef.current?.animateToRegion(regionToUse, 350);
             resolveAddress(regionToUse);
         })();
-    }, [visible, resolveAddress, initialAddress, locateDevice]);
+        return () => {
+            closed = true;
+            mountedRef.current = false;
+            geocodeRequestRef.current += 1;
+            searchRequestRef.current += 1;
+            clearTimeout(searchDebounceRef.current);
+        };
+    }, [visible, resolveAddress, locateDevice]);
 
     const handleRegionComplete = useCallback((nextRegion) => {
         setRegion(nextRegion);
@@ -245,6 +276,8 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
     }, [resolveAddress]);
 
     const handleUseCurrentLocation = useCallback(async () => {
+        searchSessionTokenRef.current = null;
+        clearTimeout(searchDebounceRef.current);
         setLocating(true);
         const nextRegion = await locateDevice();
         setLocating(false);
@@ -259,11 +292,14 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
     }, [locateDevice, resolveAddress]);
 
     const handleSearchChange = useCallback((text) => {
+        searchRequestRef.current += 1;
+        setLoading(false);
         setSearchQuery(text);
         setShowResults(true);
         if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
 
         if (!text.trim()) {
+            searchSessionTokenRef.current = null;
             setSearchResults([]);
             setSearching(false);
             return;
@@ -286,6 +322,10 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
     }, []);
 
     const handleClearSearch = useCallback(() => {
+        searchRequestRef.current += 1;
+        setLoading(false);
+        setSearching(false);
+        searchSessionTokenRef.current = null;
         if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
         setSearchQuery("");
         setSearchResults([]);
@@ -293,15 +333,21 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
     }, []);
 
     const handleSelectPrediction = useCallback(async (prediction) => {
+        const requestId = ++searchRequestRef.current;
+        clearTimeout(searchDebounceRef.current);
+        setSearching(false);
         Keyboard.dismiss();
         setShowResults(false);
         setSearchQuery(prediction.description);
         setMode("custom");
         setLoading(true);
         try {
-            const details = await fetchPlaceDetails(prediction.place_id, searchSessionTokenRef.current);
+            const token = searchSessionTokenRef.current || newSessionToken();
             searchSessionTokenRef.current = null;
-            if (!mountedRef.current || !details) return;
+            const details = await fetchPlaceDetails(prediction.place_id, token);
+            if (!mountedRef.current || requestId !== searchRequestRef.current || !details) return;
+            geocodeRequestRef.current += 1;
+            pinRef.current = null;
             const nextRegion = { ...DEFAULT_MAP_REGION, latitude: details.latitude, longitude: details.longitude };
             setRegion(nextRegion);
             mapRef.current?.animateToRegion(nextRegion, 350);
@@ -309,7 +355,7 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
         } catch (error) {
             console.log('[MAP PICKER] Place details failed:', error);
         } finally {
-            if (mountedRef.current) setLoading(false);
+            if (mountedRef.current && requestId === searchRequestRef.current) setLoading(false);
         }
     }, []);
 
@@ -321,7 +367,7 @@ export default function LocationMapPicker({ visible, initialAddress, onClose, on
         try {
             // Resolve the exact pin at confirmation time so a slow map-idle
             // lookup cannot disable the action or save an address from an old pin.
-            const resolvedAddress = await fetchAddressFromCoordinates(
+            const resolvedAddress = await lookupPin(
                 selectedRegion.latitude,
                 selectedRegion.longitude,
             );
