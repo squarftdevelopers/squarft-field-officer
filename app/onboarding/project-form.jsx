@@ -321,8 +321,10 @@ export default function AddProject() {
                     salesOfficerContact: (existingProject.salesOfficerContact || "").replace(/^\+91/, ""),
                     responsiblePersonName: existingProject.responsiblePerson || "",
                     responsiblePersonContact: (existingProject.responsiblePhoneNumber || "").replace(/^\+91/, ""),
+                    responsibleUserId: existingProject.responsibleUserId || null,
                     contactPersonName: existingProject.contactPerson || existingProject.developerName || "",
                     contactPersonContact: (existingProject.phoneNumber || "").replace(/^\+91/, ""),
+                    builderUserId: existingProject.developerId || null,
                     otherNumber: existingProject.otherNumber || "",
                 }),
             );
@@ -521,8 +523,8 @@ export default function AddProject() {
 
         if (!nameValidator(values.contactPersonName)) errors.contactPersonName = 'Enter Builder / Marketing name';
         if (!/^[0-9]{10}$/.test(values.contactPersonContact || '')) errors.contactPersonContact = 'Enter a valid 10-digit Builder / Marketing Mobile';
-        if (!values.builderVerifiedToken) errors.builderVerifiedToken = 'Verify the Builder / Marketing Mobile';
-        if (!values.responsibleVerifiedToken) errors.responsibleVerifiedToken = 'Verify the responsible person number';
+        if (!values.builderVerifiedToken && !values.builderUserId) errors.builderVerifiedToken = 'Verify or select the Builder / Marketing account';
+        if (!values.responsibleVerifiedToken && !values.responsibleUserId) errors.responsibleVerifiedToken = 'Verify or select the responsible person account';
         if (values.contactPersonContact && values.contactPersonContact === values.responsiblePersonContact) errors.responsiblePersonContact = 'Use different numbers for builder/marketing and responsible persons';
         return { valid: Object.keys(errors).length === 0, errors };
     };
@@ -592,8 +594,10 @@ export default function AddProject() {
                 salesOfficerContact: s1.sales_officer_contact || '',
                 responsiblePersonName: s1.responsible_person_name || '',
                 responsiblePersonContact: (s1.responsible_person_contact || '').replace(/^\+91/, ''),
+                responsibleUserId: s1.responsible_user_id || s1.responsibleUserId || null,
                 contactPersonName: s1.contact_person || '',
                 contactPersonContact: (s1.contact_number || '').replace(/^\+91/, ''),
+                builderUserId: s1.developer_id || s1.developerId || s1.builder_user_id || null,
                 otherNumber: s1.other_number || '',
             }));
 
@@ -1066,6 +1070,8 @@ export default function AddProject() {
                         contact_number: step1.contactPersonContact,
                         builder_verified_token: step1.builderVerifiedToken,
                         responsible_verified_token: step1.responsibleVerifiedToken,
+                        builder_user_id: step1.builderUserId,
+                        responsible_user_id: step1.responsibleUserId,
                     });
                     await finishStep(2);
                 } catch (error) {
@@ -1096,6 +1102,8 @@ export default function AddProject() {
                         contact_number: step1.contactPersonContact,
                         builder_verified_token: step1.builderVerifiedToken,
                         responsible_verified_token: step1.responsibleVerifiedToken,
+                        builder_user_id: step1.builderUserId,
+                        responsible_user_id: step1.responsibleUserId,
                     // Link to builder lead if form was opened from a lead
                     lead_id: leadProjectId || undefined,
                 });
