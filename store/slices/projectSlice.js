@@ -190,6 +190,10 @@ const projectSlice = createSlice({
             sections.forEach(section => {
                 const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
                 const cols = section.unitsPerFloor ?? section.plotsPerRow ?? section.villasPerLane ?? 1;
+                const isRangeBased = ['plot', 'villa', 'rowhouse'].includes(subType);
+                const availableUnitNumbers = isRangeBased && section.availabilityApplied
+                    ? new Set((section.availableUnitNumbers || []).map(Number))
+                    : null;
 
                 for (let r = 1; r <= rows; r++) {
                     // Determine columns in this row (respecting row-based count adjustments)
@@ -236,6 +240,7 @@ const projectSlice = createSlice({
                                 brochure: config.brochure || null,
                                 amenities: (config.amenities || []).filter(Boolean).length > 0 ? (config.amenities || []).filter(Boolean) : [''],
                                 propertyNumber: propertyNumber,
+                                status: availableUnitNumbers && !availableUnitNumbers.has(c) ? 'sold' : 'available',
                                 hasShop: false,
                                 extraCharges: (config.extra_charges || []).filter(e => e && e.title).length > 0 ? config.extra_charges : [{ title: '', amount: '' }]
                             };
