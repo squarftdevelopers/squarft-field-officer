@@ -134,6 +134,7 @@ const IOS_KEYBOARD_EXTRA_HEIGHT = 66;
 const ANDROID_CONTENT_BOTTOM_PADDING = 180;
 const IOS_CONTENT_BOTTOM_PADDING = 140;
 const RANGE_BASED_SUB_TYPES = new Set(["plot", "villa", "rowhouse"]);
+const CSV_BULK_UPLOAD_ENABLED = false;
 const parseAvailableUnitNumbers = (value, totalUnits) => {
     const tokens = String(value || '').split(/[,\s]+/).filter(Boolean);
     if (tokens.length === 0) return { numbers: [], error: 'Enter at least one available unit number.' };
@@ -149,6 +150,25 @@ const parseAvailableUnitNumbers = (value, totalUnits) => {
     if (outOfRange.length > 0) return { numbers: [], error: `Unit numbers must be between 1 and ${totalUnits}: ${outOfRange.join(', ')}.` };
 
     return { numbers: numbers.sort((a, b) => a - b), error: null };
+};
+const hasIncompleteRangeLayout = (subType, sections = []) => {
+    if (!RANGE_BASED_SUB_TYPES.has(subType)) return false;
+    return sections.some(section => {
+        const availableNumbers = section.availableUnitNumbers || [];
+        if (!section.availabilityApplied || availableNumbers.length === 0) return true;
+        const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
+        return availableNumbers.some(value => {
+            const column = Number(value);
+            return Array.from({ length: rows }, (_, index) => index + 1).some(row => {
+                const rowColumns = section.rowUnitCounts?.[row]
+                    ?? section.unitsPerFloor
+                    ?? section.plotsPerRow
+                    ?? section.villasPerLane
+                    ?? 1;
+                return column <= rowColumns && !section.unitMap?.[`${row}_${column}`];
+            });
+        });
+    });
 };
 const DEVELOPMENT_STAGE_OPTIONS = [
     "Road work completed",
@@ -1191,14 +1211,13 @@ export default function AddProject() {
 
                 await Promise.all(
                     step2.selectedTypes.map(async (type) => {
+                        const builderSections = step3.builderData?.[type.id]?.sections || [];
+                        // Avoid replacing persisted inventory with a partially assigned range layout.
+                        if (hasIncompleteRangeLayout(type.subType, builderSections)) return;
                         const allUnits = step3.unitConfigs[type.id] || [];
                         // Only send assigned units to backend
                         const units = allUnits.filter(u => u.isAssigned !== false);
                         if (units.length === 0) return;
-
-                        // If bulk mode — CSV already uploaded to server, skip variant/sync
-                        const isBulk = step3.uploadModes?.[type.id] === 'bulk';
-                        if (isBulk) return;
 
                         // Group units by unique variant key (bhk/officeType + area + price)
                         const variantMap = {};
@@ -1216,8 +1235,6 @@ export default function AddProject() {
 
                         // Create one variant per unique combo, then sync its units
                         // Also grab builder section data to persist floors/unitsPerFloor
-                        const builderSections = step3.builderData?.[type.id]?.sections || [];
-
                         const variantIdMap = {};
 
                         // 1. Create/update all variants sequentially/concurrently
@@ -1633,7 +1650,10 @@ export default function AddProject() {
             
             // Check if all selected types have at least one assigned unit with data filled
             return step2.selectedTypes.some(type => {
-                const hasIncompleteOverride = (step3.builderData?.[type.id]?.sections || []).some(section => (
+                const sections = step3.builderData?.[type.id]?.sections || [];
+                if (hasIncompleteRangeLayout(type.subType, sections)) return true;
+
+                const hasIncompleteOverride = sections.some(section => (
                     Object.values(section.unitOverrides || {}).some(override => {
                         const hasLength = Boolean(String(override.customLength || '').trim());
                         const hasWidth = Boolean(String(override.customWidth || '').trim());
@@ -2343,7 +2363,6 @@ function Step3() {
     // Use the first selected type as the default active tab if available
     const [activeTypeTab, setActiveTypeTab] = useState(step2.selectedTypes[0]?.id);
     const uploadModes = step3.uploadModes || {};
-    const [openUploadModeDropdown, setOpenUploadModeDropdown] = useState(false);
     const [openGridModeDropdown, setOpenGridModeDropdown] = useState(false);
 
     // Keep active tab valid if types are removed
@@ -2354,6 +2373,7 @@ function Step3() {
     }, [step2.selectedTypes, activeTypeTab]);
 
     const activeType = step2.selectedTypes.find(t => t.id === activeTypeTab) || step2.selectedTypes[0];
+    const showBulkUpload = CSV_BULK_UPLOAD_ENABLED && uploadModes[activeType?.id] === 'bulk';
 
     // Initialize builder data if not present
     useEffect(() => {
@@ -2434,7 +2454,6 @@ function Step3() {
                 if (field === 'villasPerLane') { updated.unitsPerFloor = val; updated.plotsPerRow = val; }
                 if (RANGE_BASED_SUB_TYPES.has(activeType?.subType)) {
                     updated.availabilityApplied = false;
-                    updated.availableUnitNumbers = [];
                     updated.rowUnitCounts = {};
                 }
                 return updated;
@@ -2442,50 +2461,11 @@ function Step3() {
         }));
     };
 
-    const handleApplyVariantToRange = () => {
-        if (!activeSection || !builderState.activeConfigId) {
-            alert('Add and select a variant before setting the range default.');
-            return;
-        }
-
-        const applyVariant = () => handleUpdateBuilder(prev => ({
-            ...prev,
-            selectedUnitKey: null,
-            sections: prev.sections.map(section => {
-                if (section.id !== prev.activeSectionId) return section;
-                const unitMap = {};
-                const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
-                const columns = section.unitsPerFloor ?? section.plotsPerRow ?? section.villasPerLane ?? 1;
-                for (let row = 1; row <= rows; row++) {
-                    const rowColumns = section.rowUnitCounts?.[row] ?? columns;
-                    for (let column = 1; column <= rowColumns; column++) {
-                        unitMap[`${row}_${column}`] = prev.activeConfigId;
-                    }
-                }
-                return { ...section, unitMap };
-            })
-        }));
-        const hasDifferentAssignments = Object.values(activeSection.unitMap || {})
-            .some(configId => configId !== builderState.activeConfigId);
-        if (hasDifferentAssignments) {
-            Alert.alert(
-                'Replace range variants?',
-                `This will apply the selected variant to every unit in Range ${activeSection.name}.`,
-                [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Apply to range', onPress: applyVariant }
-                ]
-            );
-            return;
-        }
-        applyVariant();
-    };
-
     const handleUpdateAvailableUnitNumbersText = (value) => {
         handleUpdateBuilder(prev => ({
             ...prev,
             sections: prev.sections.map(section => section.id === prev.activeSectionId
-                ? { ...section, availableUnitNumbersText: value }
+                ? { ...section, availabilityApplied: false, availableUnitNumbersText: value }
                 : section)
         }));
     };
@@ -2494,9 +2474,40 @@ function Step3() {
         handleUpdateBuilder(prev => ({
             ...prev,
             selectedUnitKey: null,
-            sections: prev.sections.map(section => section.id === prev.activeSectionId
-                ? { ...section, availabilityApplied: true, availableUnitNumbers: numbers }
-                : section)
+            sections: prev.sections.map(section => {
+                if (section.id !== prev.activeSectionId) return section;
+                const availableNumbers = new Set(numbers);
+                const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
+                const columns = section.unitsPerFloor ?? section.plotsPerRow ?? section.villasPerLane ?? 1;
+                const soldVariantId = section.soldDefaultConfigId
+                    || prev.activeConfigId
+                    || section.configs?.[0]?.id
+                    || null;
+                const unitMap = { ...(section.unitMap || {}) };
+
+                Object.keys(unitMap).forEach(key => {
+                    const column = Number(key.split('_')[1]);
+                    if (availableNumbers.has(column)) delete unitMap[key];
+                });
+
+                if (soldVariantId) {
+                    for (let row = 1; row <= rows; row++) {
+                        const rowColumns = section.rowUnitCounts?.[row] ?? columns;
+                        for (let column = 1; column <= rowColumns; column++) {
+                            const key = `${row}_${column}`;
+                            if (!availableNumbers.has(column) && !unitMap[key]) unitMap[key] = soldVariantId;
+                        }
+                    }
+                }
+
+                return {
+                    ...section,
+                    availabilityApplied: true,
+                    availableUnitNumbers: numbers,
+                    soldDefaultConfigId: soldVariantId || section.soldDefaultConfigId || null,
+                    unitMap,
+                };
+            })
         }));
     };
 
@@ -2507,25 +2518,6 @@ function Step3() {
             ?? activeSection.plotsPerRow
             ?? activeSection.villasPerLane
             ?? 1;
-        const missingVariantUnits = Array.from({ length: totalUnits }, (_, index) => index + 1)
-            .filter(unitNumber => !activeSection.unitMap?.[`1_${unitNumber}`]);
-        if (missingVariantUnits.length > 0) {
-            alert(`Set a default variant for every unit in Range ${activeSection.name} before applying availability.`);
-            return;
-        }
-
-        if (!String(activeSection.availableUnitNumbersText || '').trim()) {
-            Alert.alert(
-                'No available units listed',
-                `Applying an empty list will mark all ${totalUnits} units in Range ${activeSection.name} as sold.`,
-                [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Mark all sold', style: 'destructive', onPress: () => commitAvailableUnitNumbers([]) }
-                ]
-            );
-            return;
-        }
-
         const parsed = parseAvailableUnitNumbers(activeSection.availableUnitNumbersText, totalUnits);
         if (parsed.error) {
             alert(parsed.error);
@@ -2732,22 +2724,50 @@ function Step3() {
             const targetSec = prev.sections.find(s => s.id === targetSectionId);
             if (!targetSec) return prev;
             const selectedKey = `${targetSectionId}:${key}`;
+            const isRangeBased = RANGE_BASED_SUB_TYPES.has(activeType?.subType);
 
             if (prev.gridMode === 'paint') {
                 if (!prev.activeConfigId) {
                     alert("Please add and select a variant first before assigning units.");
                     return prev;
                 }
-                const newMap = { ...targetSec.unitMap };
+                const columnNumber = Number(key.split('_')[1]);
+                const availableNumbers = new Set((targetSec.availableUnitNumbers || []).map(Number));
+                if (isRangeBased && (
+                    !targetSec.availabilityApplied
+                    || !availableNumbers.has(columnNumber)
+                )) return prev;
+
+                const newMap = { ...(targetSec.unitMap || {}) };
                 if (newMap[key] === prev.activeConfigId) {
                     delete newMap[key];
                 } else {
                     newMap[key] = prev.activeConfigId;
                 }
+                const soldVariantId = targetSec.soldDefaultConfigId || prev.activeConfigId;
+                if (isRangeBased && soldVariantId) {
+                    const rows = targetSec.floors ?? targetSec.rows ?? targetSec.lanes ?? 1;
+                    const columns = targetSec.unitsPerFloor ?? targetSec.plotsPerRow ?? targetSec.villasPerLane ?? 1;
+                    for (let row = 1; row <= rows; row++) {
+                        const rowColumns = targetSec.rowUnitCounts?.[row] ?? columns;
+                        for (let column = 1; column <= rowColumns; column++) {
+                            const hiddenKey = `${row}_${column}`;
+                            if (!availableNumbers.has(column) && !newMap[hiddenKey]) {
+                                newMap[hiddenKey] = soldVariantId;
+                            }
+                        }
+                    }
+                }
                 return {
                     ...prev,
                     activeSectionId: targetSectionId,
-                    sections: prev.sections.map(sec => sec.id === targetSectionId ? { ...sec, unitMap: newMap } : sec)
+                    sections: prev.sections.map(sec => sec.id === targetSectionId
+                        ? {
+                            ...sec,
+                            unitMap: newMap,
+                            ...(isRangeBased ? { soldDefaultConfigId: sec.soldDefaultConfigId || soldVariantId } : {})
+                        }
+                        : sec)
                 };
             } else {
                 if (!targetSec.unitMap?.[key]) {
@@ -2781,14 +2801,28 @@ function Step3() {
                     if (!targetSectionIds.includes(sec.id)) return sec;
                     const rows = sec.floors ?? sec.rows ?? sec.lanes ?? 1;
                     const cols = sec.unitsPerFloor ?? sec.plotsPerRow ?? sec.villasPerLane ?? 1;
-                    const newMap = {};
+                    const isRangeBased = RANGE_BASED_SUB_TYPES.has(activeType?.subType);
+                    if (isRangeBased && (!sec.availabilityApplied || !(sec.availableUnitNumbers || []).length)) return sec;
+
+                    const availableNumbers = new Set((sec.availableUnitNumbers || []).map(Number));
+                    const newMap = isRangeBased ? { ...(sec.unitMap || {}) } : {};
+                    const soldVariantId = sec.soldDefaultConfigId || prev.activeConfigId;
                     for (let r = 1; r <= rows; r++) {
                         const rowCols = sec.rowUnitCounts?.[r] ?? cols;
                         for (let c = 1; c <= rowCols; c++) {
-                            newMap[`${r}_${c}`] = prev.activeConfigId;
+                            const key = `${r}_${c}`;
+                            if (!isRangeBased || availableNumbers.has(c)) {
+                                newMap[key] = prev.activeConfigId;
+                            } else if (soldVariantId && !newMap[key]) {
+                                newMap[key] = soldVariantId;
+                            }
                         }
                     }
-                    return { ...sec, unitMap: newMap };
+                    return {
+                        ...sec,
+                        unitMap: newMap,
+                        ...(isRangeBased ? { soldDefaultConfigId: sec.soldDefaultConfigId || soldVariantId } : {})
+                    };
                 })
             };
         });
@@ -2806,7 +2840,15 @@ function Step3() {
                 selectedUnitKey: shouldApplyAllRanges ? null : prev.selectedUnitKey,
                 sections: prev.sections.map(sec => {
                     if (!targetSectionIds.includes(sec.id)) return sec;
-                    return { ...sec, unitMap: {} };
+                    if (!RANGE_BASED_SUB_TYPES.has(activeType?.subType)) return { ...sec, unitMap: {} };
+                    if (!sec.availabilityApplied) return sec;
+                    const availableNumbers = new Set((sec.availableUnitNumbers || []).map(Number));
+                    const unitMap = { ...(sec.unitMap || {}) };
+                    Object.keys(unitMap).forEach(key => {
+                        const column = Number(key.split('_')[1]);
+                        if (availableNumbers.has(column)) delete unitMap[key];
+                    });
+                    return { ...sec, unitMap };
                 })
             };
         });
@@ -3020,12 +3062,15 @@ function Step3() {
     const getRowUnitCount = (section, rowNumber) => section?.rowUnitCounts?.[rowNumber] ?? (section?.unitsPerFloor ?? section?.plotsPerRow ?? section?.villasPerLane ?? 1);
     const getVisibleUnitColumns = (section, rowNumber) => {
         const columns = Array.from({ length: getRowUnitCount(section, rowNumber) }, (_, index) => index + 1);
-        if (!RANGE_BASED_SUB_TYPES.has(activeType?.subType) || !section?.availabilityApplied) return columns;
+        if (!RANGE_BASED_SUB_TYPES.has(activeType?.subType)) return columns;
+        if (!section?.availabilityApplied || !(section.availableUnitNumbers || []).length) return [];
         const availableNumbers = new Set((section.availableUnitNumbers || []).map(Number));
         return columns.filter(column => availableNumbers.has(column));
     };
     const sectionsForGrid = RANGE_BASED_SUB_TYPES.has(activeType?.subType)
-        ? (builderState?.sections || [])
+        ? (builderState?.sections || []).filter(section => (
+            section.availabilityApplied && (section.availableUnitNumbers || []).length > 0
+        ))
         : (activeSection ? [activeSection] : []);
 
     return (
@@ -3061,46 +3106,14 @@ function Step3() {
 
             <View className="h-[1px] bg-gray-100 my-1" />
 
-            {/* Upload Mode Switcher */}
+            {/* CSV upload is temporarily disabled; the visual builder is the only mode. */}
             {activeType && (
                 <View className="gap-4">
-                    <View className="z-[60]">
-                        <Text className="text-xs font-lato-bold text-gray-500 mb-2.5">Configuration Mode for {activeType.subType}</Text>
-                        <TouchableOpacity
-                            onPress={() => setOpenUploadModeDropdown(!openUploadModeDropdown)}
-                            className="bg-white border border-gray-200 rounded-xl px-4 h-12 flex-row items-center justify-between"
-                        >
-                            <Text className="text-sm font-lato-medium text-black">
-                                {uploadModes[activeType.id] === 'bulk' ? 'Bulk upload (CSV)' : 'Visual Builder (Project Engine)'}
-                            </Text>
-                            <Ionicons name={openUploadModeDropdown ? "chevron-up" : "chevron-down"} size={18} color="#666" />
-                        </TouchableOpacity>
-
-                        {openUploadModeDropdown && (
-                            <View className="absolute top-[72px] left-0 right-0 bg-white border border-gray-100 rounded-xl shadow-lg z-[61] overflow-hidden">
-                                <TouchableOpacity
-                                    onPress={() => {
-                                        dispatch(setUploadMode({ typeId: activeType.id, mode: 'manual' }));
-                                        setOpenUploadModeDropdown(false);
-                                    }}
-                                    className={`px-4 py-3 border-b border-gray-50 ${uploadModes[activeType.id] !== 'bulk' ? 'bg-[#F4F7FF]' : ''}`}
-                                >
-                                    <Text className={`text-sm font-lato-bold ${uploadModes[activeType.id] !== 'bulk' ? 'text-[#4A43EC]' : 'text-gray-800'}`}>Visual Builder (Project Engine)</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    onPress={() => {
-                                        dispatch(setUploadMode({ typeId: activeType.id, mode: 'bulk' }));
-                                        setOpenUploadModeDropdown(false);
-                                    }}
-                                    className={`px-4 py-3 ${uploadModes[activeType.id] === 'bulk' ? 'bg-[#F4F7FF]' : ''}`}
-                                >
-                                    <Text className={`text-sm font-lato-bold ${uploadModes[activeType.id] === 'bulk' ? 'text-[#4A43EC]' : 'text-gray-800'}`}>Bulk upload (CSV)</Text>
-                                </TouchableOpacity>
-                            </View>
-                        )}
+                    <View className="bg-white border border-gray-200 rounded-xl px-4 h-12 justify-center">
+                        <Text className="text-sm font-lato-medium text-black">Visual Builder (Project Engine)</Text>
                     </View>
 
-                    {uploadModes[activeType.id] === 'bulk' ? (
+                    {showBulkUpload ? (
                         <View className="bg-[#4A43EC]/5 p-6 rounded-2xl border border-[#4A43EC]/10 items-center justify-center gap-5">
                             <MaterialIcons name="cloud-upload" size={48} color="#4A43EC" opacity={0.5} />
                             <Text className="text-center text-sm font-lato-medium text-gray-600 mb-2">
@@ -3546,24 +3559,11 @@ function Step3() {
 
                                     {RANGE_BASED_SUB_TYPES.has(activeType.subType) && (
                                         <>
-                                            <TouchableOpacity
-                                                onPress={handleApplyVariantToRange}
-                                                disabled={!activeConfig}
-                                                className={`rounded-xl px-4 py-3 border ${activeConfig ? 'bg-[#F4F7FF] border-[#4A43EC]/30' : 'bg-gray-50 border-gray-200'}`}
-                                            >
-                                                <Text className={`text-xs font-lato-bold ${activeConfig ? 'text-[#4A43EC]' : 'text-gray-400'}`}>
-                                                    Set selected variant as default for all units in Range {activeSection.name}
-                                                </Text>
-                                                <Text className="text-[10px] text-gray-500 font-lato mt-1">
-                                                    Applies to hidden sold units too, so every property keeps its configuration.
-                                                </Text>
-                                            </TouchableOpacity>
-
                                             <View className="bg-white border border-gray-100 rounded-3xl p-5 shadow-sm gap-3">
                                                 <View>
                                                     <Text className="text-sm font-lato-bold text-black">Available Units in Range {activeSection.name}</Text>
                                                     <Text className="text-[11px] text-gray-500 font-lato mt-1">
-                                                        Enter unit numbers separated by commas. Units not listed will be marked sold and hidden from this builder.
+                                                        Enter the unit numbers to show in the layout, separated by commas.
                                                     </Text>
                                                 </View>
                                                 <View className="bg-white border border-gray-200 rounded-xl px-4 h-12 justify-center">
@@ -3579,11 +3579,11 @@ function Step3() {
                                                     onPress={handleApplyAvailableUnitNumbers}
                                                     className="bg-[#4A43EC] rounded-xl px-4 py-3 items-center"
                                                 >
-                                                    <Text className="text-white text-xs font-lato-bold">Apply Available Units</Text>
+                                                    <Text className="text-white text-xs font-lato-bold">Apply Layout</Text>
                                                 </TouchableOpacity>
                                                 {activeSection.availabilityApplied && (
                                                     <Text className="text-[11px] text-green-700 font-lato-bold">
-                                                        {(activeSection.availableUnitNumbers || []).length} available · {Math.max(0, (activeSection.rowUnitCounts?.[1] ?? activeSection.unitsPerFloor ?? activeSection.plotsPerRow ?? activeSection.villasPerLane ?? 1) - (activeSection.availableUnitNumbers || []).length)} sold
+                                                        {(activeSection.availableUnitNumbers || []).length} available
                                                     </Text>
                                                 )}
                                             </View>
@@ -3591,6 +3591,8 @@ function Step3() {
                                     )}
 
                                     {/* Grid Mode Switcher & Visual Grid */}
+                                    {(!RANGE_BASED_SUB_TYPES.has(activeType.subType) || sectionsForGrid.length > 0) ? (
+                                    <>
                                     <View className="gap-4 mt-2">
                                         <View className="flex-row items-center justify-between z-40">
                                             <View className="flex-1 mr-4">
@@ -3661,7 +3663,7 @@ function Step3() {
                                                     </View>
                                                 </View>
 
-                                                <View className="bg-white border border-gray-100 rounded-3xl p-6 shadow-sm gap-4 overflow-hidden">
+                                                <View className={`bg-white border border-gray-100 rounded-3xl ${RANGE_BASED_SUB_TYPES.has(activeType.subType) ? 'p-2' : 'p-6'} shadow-sm gap-4 overflow-hidden`}>
                                                     {sectionsForGrid.map((section) => {
                                                         const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
                                                         const rowsArr = Array.from({ length: rows }, (_, i) => activeType.subType === 'plot' ? i + 1 : rows - i);
@@ -3669,17 +3671,23 @@ function Step3() {
                                                         return (
                                                             <View key={`paint-section-${section.id}`} className="gap-3">
                                                                 {rowsArr.map(r => (
-                                                                    <View key={`${section.id}-${r}`} className="flex-row items-center gap-3">
-                                                                        <View className="w-12 h-12 bg-[#F8FAFC] border border-gray-200 rounded-xl items-center justify-center shadow-xs">
-                                                                            <Text className="text-[10px] font-lato-bold text-gray-700 uppercase tracking-wide" numberOfLines={1}>
-                                                                                {RANGE_BASED_SUB_TYPES.has(activeType.subType)
-                                                                                    ? `RANGE ${section.name}`
-                                                                                    : (activeType.subType === 'plot' ? `ROW ${r}` : (activeType.subType === 'villa' || activeType.subType === 'rowhouse' ? `LANE ${r}` : `FL ${r}`))}
-                                                                            </Text>
-                                                                            <Text className="text-[8px] font-lato-bold text-gray-400 mt-0.5" numberOfLines={1}>
-                                                                                {section.availabilityApplied ? `${getVisibleUnitColumns(section, r).length} avail` : `${getRowUnitCount(section, r)} units`}
-                                                                            </Text>
-                                                                        </View>
+                                                                    <View key={`${section.id}-${r}`} className={`flex-row items-center ${RANGE_BASED_SUB_TYPES.has(activeType.subType) ? 'gap-1' : 'gap-3'}`}>
+                                                                        {RANGE_BASED_SUB_TYPES.has(activeType.subType) ? (
+                                                                            <View className="w-5 items-center justify-center">
+                                                                                <Text className="text-sm font-lato-bold text-gray-700" numberOfLines={1}>
+                                                                                    {String(section.name || 'A').replace(/^range\s*/i, '').trim()}
+                                                                                </Text>
+                                                                            </View>
+                                                                        ) : (
+                                                                            <View className="w-12 h-12 bg-[#F8FAFC] border border-gray-200 rounded-xl items-center justify-center shadow-xs">
+                                                                                <Text className="text-[10px] font-lato-bold text-gray-700 uppercase tracking-wide" numberOfLines={1}>
+                                                                                    {activeType.subType === 'plot' ? `ROW ${r}` : (activeType.subType === 'villa' || activeType.subType === 'rowhouse' ? `LANE ${r}` : `FL ${r}`)}
+                                                                                </Text>
+                                                                                <Text className="text-[8px] font-lato-bold text-gray-400 mt-0.5" numberOfLines={1}>
+                                                                                    {section.availabilityApplied ? `${getVisibleUnitColumns(section, r).length} avail` : `${getRowUnitCount(section, r)} units`}
+                                                                                </Text>
+                                                                            </View>
+                                                                        )}
 
                                                                         <View className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-xs">
                                                                             <TouchableOpacity
@@ -3764,7 +3772,7 @@ function Step3() {
                                                     Click any unit on the grid below to customize its specific price, area, or property number.
                                                 </Text>
 
-                                                <View className="bg-white border border-gray-100 rounded-3xl p-6 shadow-sm gap-4 overflow-hidden">
+                                                <View className={`bg-white border border-gray-100 rounded-3xl ${RANGE_BASED_SUB_TYPES.has(activeType.subType) ? 'p-2' : 'p-6'} shadow-sm gap-4 overflow-hidden`}>
                                                     {sectionsForGrid.map((section) => {
                                                         const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
                                                         const rowsArr = Array.from({ length: rows }, (_, i) => activeType.subType === 'plot' ? i + 1 : rows - i);
@@ -3772,17 +3780,23 @@ function Step3() {
                                                         return (
                                                             <View key={`edit-section-${section.id}`} className="gap-3">
                                                                 {rowsArr.map(r => (
-                                                                    <View key={`${section.id}-${r}`} className="flex-row items-center gap-3">
-                                                                        <View className="w-12 h-12 bg-[#F8FAFC] border border-gray-200 rounded-xl items-center justify-center shadow-xs">
-                                                                            <Text className="text-[10px] font-lato-bold text-gray-700 uppercase tracking-wide" numberOfLines={1}>
-                                                                                {RANGE_BASED_SUB_TYPES.has(activeType.subType)
-                                                                                    ? `RANGE ${section.name}`
-                                                                                    : (activeType.subType === 'plot' ? `ROW ${r}` : (activeType.subType === 'villa' || activeType.subType === 'rowhouse' ? `LANE ${r}` : `FL ${r}`))}
-                                                                            </Text>
-                                                                            <Text className="text-[8px] font-lato-bold text-gray-400 mt-0.5" numberOfLines={1}>
-                                                                                {section.availabilityApplied ? `${getVisibleUnitColumns(section, r).length} avail` : `${getRowUnitCount(section, r)} units`}
-                                                                            </Text>
-                                                                        </View>
+                                                                    <View key={`${section.id}-${r}`} className={`flex-row items-center ${RANGE_BASED_SUB_TYPES.has(activeType.subType) ? 'gap-1' : 'gap-3'}`}>
+                                                                        {RANGE_BASED_SUB_TYPES.has(activeType.subType) ? (
+                                                                            <View className="w-5 items-center justify-center">
+                                                                                <Text className="text-sm font-lato-bold text-gray-700" numberOfLines={1}>
+                                                                                    {String(section.name || 'A').replace(/^range\s*/i, '').trim()}
+                                                                                </Text>
+                                                                            </View>
+                                                                        ) : (
+                                                                            <View className="w-12 h-12 bg-[#F8FAFC] border border-gray-200 rounded-xl items-center justify-center shadow-xs">
+                                                                                <Text className="text-[10px] font-lato-bold text-gray-700 uppercase tracking-wide" numberOfLines={1}>
+                                                                                    {activeType.subType === 'plot' ? `ROW ${r}` : (activeType.subType === 'villa' || activeType.subType === 'rowhouse' ? `LANE ${r}` : `FL ${r}`)}
+                                                                                </Text>
+                                                                                <Text className="text-[8px] font-lato-bold text-gray-400 mt-0.5" numberOfLines={1}>
+                                                                                    {section.availabilityApplied ? `${getVisibleUnitColumns(section, r).length} avail` : `${getRowUnitCount(section, r)} units`}
+                                                                                </Text>
+                                                                            </View>
+                                                                        )}
 
                                                                         <View className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-xs">
                                                                             <TouchableOpacity
@@ -3963,7 +3977,6 @@ function Step3() {
                                             </View>
                                         )}
                                     </View>
-
                                     {/* Summary Banner at Bottom */}
                                     <View className="bg-green-50 border border-green-200 rounded-2xl p-4 flex-row items-center gap-3 mt-4">
                                         <Ionicons name="checkmark-circle" size={24} color="#10B981" />
@@ -3976,6 +3989,14 @@ function Step3() {
                                             </Text>
                                         </View>
                                     </View>
+                                    </>
+                                    ) : (
+                                        <View className="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3">
+                                            <Text className="text-xs font-lato-medium text-gray-500">
+                                                Enter available unit numbers and tap Apply Layout to build the layout.
+                                            </Text>
+                                        </View>
+                                    )}
                                 </View>
                             )}
                         </View>

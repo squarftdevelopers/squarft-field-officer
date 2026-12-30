@@ -10,7 +10,7 @@ const PURPLE = "#4A43EC";
 const faqs = [
     {
         question: "How do I onboard a new project?",
-        answer: "Go to the Projects tab, click the 'Add Project' or onboarding floating action, and complete Steps 1 to 6. You can also save drafts and upload unit details via CSV.",
+        answer: "Go to the Projects tab, click the 'Add Project' or onboarding floating action, and complete Steps 1 to 6. You can also save drafts while preparing the project details.",
     },
     {
         question: "What documents are required for KYC?",

@@ -191,7 +191,10 @@ const projectSlice = createSlice({
                 const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
                 const cols = section.unitsPerFloor ?? section.plotsPerRow ?? section.villasPerLane ?? 1;
                 const isRangeBased = ['plot', 'villa', 'rowhouse'].includes(subType);
-                const availableUnitNumbers = isRangeBased && section.availabilityApplied
+                const hasAppliedAvailability = isRangeBased && (
+                    section.availabilityApplied || (section.availableUnitNumbers || []).length > 0
+                );
+                const availableUnitNumbers = hasAppliedAvailability
                     ? new Set((section.availableUnitNumbers || []).map(Number))
                     : null;
 
