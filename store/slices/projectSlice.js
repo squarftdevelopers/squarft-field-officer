@@ -190,15 +190,16 @@ const projectSlice = createSlice({
             sections.forEach(section => {
                 const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
                 const cols = section.unitsPerFloor ?? section.plotsPerRow ?? section.villasPerLane ?? 1;
-                const isRangeBased = ['plot', 'villa', 'rowhouse'].includes(subType);
-                const hasAppliedAvailability = isRangeBased && (
-                    section.availabilityApplied || (section.availableUnitNumbers || []).length > 0
-                );
-                const availableUnitNumbers = hasAppliedAvailability
-                    ? new Set((section.availableUnitNumbers || []).map(Number))
-                    : null;
-
                 for (let r = 1; r <= rows; r++) {
+                    const rowAvailabilityApplied = typeof section.availabilityAppliedByRow?.[r] === 'boolean'
+                        ? section.availabilityAppliedByRow[r]
+                        : Boolean(section.availabilityApplied || (section.availableUnitNumbers || []).length > 0);
+                    const rowNumbers = Array.isArray(section.availableUnitNumbersByRow?.[r])
+                        ? section.availableUnitNumbersByRow[r]
+                        : (section.availableUnitNumbers || []);
+                    const availableUnitNumbers = rowAvailabilityApplied
+                        ? new Set(rowNumbers.map(Number))
+                        : null;
                     // Determine columns in this row (respecting row-based count adjustments)
                     const rowCols = section.rowUnitCounts?.[r] ?? cols;
                     for (let c = 1; c <= rowCols; c++) {

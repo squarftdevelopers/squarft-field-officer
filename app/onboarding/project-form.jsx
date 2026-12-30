@@ -134,6 +134,7 @@ const IOS_KEYBOARD_EXTRA_HEIGHT = 66;
 const ANDROID_CONTENT_BOTTOM_PADDING = 180;
 const IOS_CONTENT_BOTTOM_PADDING = 140;
 const RANGE_BASED_SUB_TYPES = new Set(["plot", "villa", "rowhouse"]);
+const AVAILABILITY_BASED_SUB_TYPES = new Set(["apartment", "plot", "villa", "rowhouse", "shop", "showroom", "office"]);
 const CSV_BULK_UPLOAD_ENABLED = false;
 const parseAvailableUnitNumbers = (value, totalUnits) => {
     const tokens = String(value || '').split(/[,\s]+/).filter(Boolean);
@@ -151,21 +152,30 @@ const parseAvailableUnitNumbers = (value, totalUnits) => {
 
     return { numbers: numbers.sort((a, b) => a - b), error: null };
 };
-const hasIncompleteRangeLayout = (subType, sections = []) => {
-    if (!RANGE_BASED_SUB_TYPES.has(subType)) return false;
+const getAvailableUnitNumbersForRow = (section, row) => {
+    const rowNumbers = section.availableUnitNumbersByRow?.[row];
+    return Array.isArray(rowNumbers) ? rowNumbers : (section.availableUnitNumbers || []);
+};
+const isAvailabilityAppliedForRow = (section, row) => {
+    const rowApplied = section.availabilityAppliedByRow?.[row];
+    return typeof rowApplied === 'boolean' ? rowApplied : Boolean(section.availabilityApplied);
+};
+const hasIncompleteAvailabilityLayout = (subType, sections = []) => {
+    if (!AVAILABILITY_BASED_SUB_TYPES.has(subType)) return false;
     return sections.some(section => {
-        const availableNumbers = section.availableUnitNumbers || [];
-        if (!section.availabilityApplied || availableNumbers.length === 0) return true;
         const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
-        return availableNumbers.some(value => {
-            const column = Number(value);
-            return Array.from({ length: rows }, (_, index) => index + 1).some(row => {
-                const rowColumns = section.rowUnitCounts?.[row]
-                    ?? section.unitsPerFloor
-                    ?? section.plotsPerRow
-                    ?? section.villasPerLane
-                    ?? 1;
-                return column <= rowColumns && !section.unitMap?.[`${row}_${column}`];
+        if (rows < 1) return true;
+        return Array.from({ length: rows }, (_, index) => index + 1).some(row => {
+            const availableNumbers = getAvailableUnitNumbersForRow(section, row);
+            if (!isAvailabilityAppliedForRow(section, row) || availableNumbers.length === 0) return true;
+            const rowColumns = section.rowUnitCounts?.[row]
+                ?? section.unitsPerFloor
+                ?? section.plotsPerRow
+                ?? section.villasPerLane
+                ?? 1;
+            return availableNumbers.some(value => {
+                const column = Number(value);
+                return column > rowColumns || !section.unitMap?.[`${row}_${column}`];
             });
         });
     });
@@ -772,19 +782,40 @@ export default function AddProject() {
                     const maxPaintedPerFloor = Object.values(floorGroups).length > 0
                         ? Math.max(...Object.values(floorGroups).map(g => g.length), 1) : 1;
                     const maxCol = savedUnitsPerFloor || maxPaintedPerFloor;
-                    const availableUnitNumbers = [];
-                    sEntries.forEach(({ unit }) => {
-                        const match = String(unit?.unit_number || '').match(/(?:^|-)(\d+)$/);
-                        if (unit?.status === 'available' && match) availableUnitNumbers.push(Number(match[1]));
-                    });
-                    const availabilityApplied = RANGE_BASED_SUB_TYPES.has(subType) && sEntries.length >= floorCount * maxCol;
-
                     const rowUnitCounts = {};
                     const unitMap = {};
                     const unitOverrides = {};
                     for (let row = 1; row <= floorCount; row++) {
                         rowUnitCounts[row] = maxCol;
                     }
+
+                    const availableUnitNumbersByRow = {};
+                    const availableUnitNumbersTextByRow = {};
+                    const availabilityAppliedByRow = {};
+                    for (let row = 1; row <= floorCount; row++) {
+                        const rowEntries = floorGroups[row] || [];
+                        const rowAvailableNumbers = [];
+                        rowEntries.forEach(({ unit }) => {
+                            if (unit?.status !== 'available') return;
+                            const unitNumber = String(unit?.unit_number || '');
+                            const rangeNumber = RANGE_BASED_SUB_TYPES.has(subType)
+                                ? unitNumber.match(/(?:^|-)(\d+)$/)?.[1]
+                                : null;
+                            const floorPrefix = String(row);
+                            const floorColumn = unitNumber.startsWith(floorPrefix)
+                                ? parseInt(unitNumber.slice(floorPrefix.length), 10)
+                                : null;
+                            const column = rangeNumber ? parseInt(rangeNumber, 10) : floorColumn;
+                            if (Number.isInteger(column) && column > 0) rowAvailableNumbers.push(column);
+                        });
+                        availableUnitNumbersByRow[row] = [...new Set(rowAvailableNumbers)].sort((a, b) => a - b);
+                        availableUnitNumbersTextByRow[row] = availableUnitNumbersByRow[row].join(', ');
+                        availabilityAppliedByRow[row] = rowEntries.length >= (rowUnitCounts[row] || maxCol);
+                    }
+                    const availabilityApplied = AVAILABILITY_BASED_SUB_TYPES.has(subType)
+                        && Array.from({ length: floorCount }, (_, index) => index + 1).every(row =>
+                            availabilityAppliedByRow[row] && availableUnitNumbersByRow[row].length > 0
+                        );
 
                     // First pass: populate assigned cells from DB entries
                     // Derive column position from unit_number (e.g. "103" on floor 1 → col 3)
@@ -831,8 +862,11 @@ export default function AddProject() {
                         unitsPerFloor: maxCol, plotsPerRow: maxCol, villasPerLane: maxCol,
                         configs, unitMap, rowUnitCounts, unitOverrides,
                         availabilityApplied,
-                        availableUnitNumbers: availabilityApplied ? availableUnitNumbers : [],
-                        availableUnitNumbersText: availabilityApplied ? availableUnitNumbers.join(', ') : '',
+                        availabilityAppliedByRow,
+                        availableUnitNumbersByRow,
+                        availableUnitNumbersTextByRow,
+                        availableUnitNumbers: availableUnitNumbersByRow[1] || [],
+                        availableUnitNumbersText: availableUnitNumbersTextByRow[1] || '',
                     };
                 });
 
@@ -1213,7 +1247,7 @@ export default function AddProject() {
                     step2.selectedTypes.map(async (type) => {
                         const builderSections = step3.builderData?.[type.id]?.sections || [];
                         // Avoid replacing persisted inventory with a partially assigned range layout.
-                        if (hasIncompleteRangeLayout(type.subType, builderSections)) return;
+                        if (hasIncompleteAvailabilityLayout(type.subType, builderSections)) return;
                         const allUnits = step3.unitConfigs[type.id] || [];
                         // Only send assigned units to backend
                         const units = allUnits.filter(u => u.isAssigned !== false);
@@ -1651,7 +1685,7 @@ export default function AddProject() {
             // Check if all selected types have at least one assigned unit with data filled
             return step2.selectedTypes.some(type => {
                 const sections = step3.builderData?.[type.id]?.sections || [];
-                if (hasIncompleteRangeLayout(type.subType, sections)) return true;
+                if (hasIncompleteAvailabilityLayout(type.subType, sections)) return true;
 
                 const hasIncompleteOverride = sections.some(section => (
                     Object.values(section.unitOverrides || {}).some(override => {
@@ -2342,6 +2376,10 @@ const getDefaultBuilderState = (subType) => {
                 rowUnitCounts: {},
                 unitOverrides: {},
                 availabilityApplied: false,
+                availabilityAppliedByRow: {},
+                availableUnitNumbersByRow: {},
+                availableUnitNumbersTextByRow: {},
+                activeAvailabilityRow: 1,
                 availableUnitNumbers: [],
                 availableUnitNumbersText: ''
             }
@@ -2426,7 +2464,14 @@ function Step3() {
                 configs: prev.sections[0]?.configs ? JSON.parse(JSON.stringify(prev.sections[0].configs)) : [],
                 unitMap: {},
                 rowUnitCounts: prev.sections[0]?.rowUnitCounts ? JSON.parse(JSON.stringify(prev.sections[0].rowUnitCounts)) : {},
-                unitOverrides: {}
+                unitOverrides: {},
+                availabilityApplied: false,
+                availabilityAppliedByRow: {},
+                availableUnitNumbers: [],
+                availableUnitNumbersByRow: {},
+                availableUnitNumbersText: '',
+                availableUnitNumbersTextByRow: {},
+                activeAvailabilityRow: 1
             };
 
             return {
@@ -2452,21 +2497,42 @@ function Step3() {
                 if (field === 'unitsPerFloor') { updated.plotsPerRow = val; updated.villasPerLane = val; }
                 if (field === 'plotsPerRow') { updated.unitsPerFloor = val; updated.villasPerLane = val; }
                 if (field === 'villasPerLane') { updated.unitsPerFloor = val; updated.plotsPerRow = val; }
-                if (RANGE_BASED_SUB_TYPES.has(activeType?.subType)) {
+                if (AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType)) {
                     updated.availabilityApplied = false;
-                    updated.rowUnitCounts = {};
+                    updated.activeAvailabilityRow = 1;
+                    updated.availabilityAppliedByRow = Object.fromEntries(
+                        Array.from({ length: updated.floors ?? updated.rows ?? updated.lanes ?? 1 }, (_, index) => [index + 1, false])
+                    );
+                    if (RANGE_BASED_SUB_TYPES.has(activeType?.subType)) updated.rowUnitCounts = {};
                 }
                 return updated;
             })
         }));
     };
 
-    const handleUpdateAvailableUnitNumbersText = (value) => {
+    const handleSetAvailabilityRow = (row) => {
         handleUpdateBuilder(prev => ({
             ...prev,
             sections: prev.sections.map(section => section.id === prev.activeSectionId
-                ? { ...section, availabilityApplied: false, availableUnitNumbersText: value }
+                ? { ...section, activeAvailabilityRow: row }
                 : section)
+        }));
+    };
+
+    const handleUpdateAvailableUnitNumbersText = (value) => {
+        handleUpdateBuilder(prev => ({
+            ...prev,
+            sections: prev.sections.map(section => {
+                if (section.id !== prev.activeSectionId) return section;
+                const row = section.activeAvailabilityRow || 1;
+                return {
+                    ...section,
+                    availabilityApplied: false,
+                    availabilityAppliedByRow: { ...(section.availabilityAppliedByRow || {}), [row]: false },
+                    availableUnitNumbersText: row === 1 ? value : section.availableUnitNumbersText,
+                    availableUnitNumbersTextByRow: { ...(section.availableUnitNumbersTextByRow || {}), [row]: value },
+                };
+            })
         }));
     };
 
@@ -2476,8 +2542,8 @@ function Step3() {
             selectedUnitKey: null,
             sections: prev.sections.map(section => {
                 if (section.id !== prev.activeSectionId) return section;
+                const row = section.activeAvailabilityRow || 1;
                 const availableNumbers = new Set(numbers);
-                const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
                 const columns = section.unitsPerFloor ?? section.plotsPerRow ?? section.villasPerLane ?? 1;
                 const soldVariantId = section.soldDefaultConfigId
                     || prev.activeConfigId
@@ -2486,24 +2552,46 @@ function Step3() {
                 const unitMap = { ...(section.unitMap || {}) };
 
                 Object.keys(unitMap).forEach(key => {
-                    const column = Number(key.split('_')[1]);
-                    if (availableNumbers.has(column)) delete unitMap[key];
+                    const [keyRow, keyColumn] = key.split('_').map(Number);
+                    if (keyRow === row && availableNumbers.has(keyColumn)) delete unitMap[key];
                 });
 
                 if (soldVariantId) {
-                    for (let row = 1; row <= rows; row++) {
-                        const rowColumns = section.rowUnitCounts?.[row] ?? columns;
-                        for (let column = 1; column <= rowColumns; column++) {
-                            const key = `${row}_${column}`;
-                            if (!availableNumbers.has(column) && !unitMap[key]) unitMap[key] = soldVariantId;
-                        }
+                    const rowColumns = section.rowUnitCounts?.[row] ?? columns;
+                    for (let column = 1; column <= rowColumns; column++) {
+                        const key = `${row}_${column}`;
+                        if (!availableNumbers.has(column) && !unitMap[key]) unitMap[key] = soldVariantId;
                     }
                 }
 
+                const availableUnitNumbersByRow = {
+                    ...(section.availableUnitNumbersByRow || {}),
+                    [row]: numbers,
+                };
+                const availabilityAppliedByRow = {
+                    ...(section.availabilityAppliedByRow || {}),
+                    [row]: true,
+                };
+                const availableUnitNumbersTextByRow = {
+                    ...(section.availableUnitNumbersTextByRow || {}),
+                    [row]: (section.availableUnitNumbersTextByRow?.[row]
+                        ?? (row === 1 ? section.availableUnitNumbersText : '')
+                        ?? numbers.join(', ')),
+                };
+                const rowCount = section.floors ?? section.rows ?? section.lanes ?? 1;
+                const availabilityApplied = Array.from({ length: rowCount }, (_, index) => index + 1).every(rowNumber =>
+                    availabilityAppliedByRow[rowNumber]
+                    && (availableUnitNumbersByRow[rowNumber] || []).length > 0
+                );
+
                 return {
                     ...section,
-                    availabilityApplied: true,
-                    availableUnitNumbers: numbers,
+                    availabilityApplied,
+                    availabilityAppliedByRow,
+                    availableUnitNumbersByRow,
+                    availableUnitNumbersTextByRow,
+                    availableUnitNumbers: availableUnitNumbersByRow[1] || numbers,
+                    availableUnitNumbersText: availableUnitNumbersTextByRow[1] || '',
                     soldDefaultConfigId: soldVariantId || section.soldDefaultConfigId || null,
                     unitMap,
                 };
@@ -2513,12 +2601,15 @@ function Step3() {
 
     const handleApplyAvailableUnitNumbers = () => {
         if (!activeSection) return;
-        const totalUnits = activeSection.rowUnitCounts?.[1]
+        const row = activeSection.activeAvailabilityRow || 1;
+        const totalUnits = activeSection.rowUnitCounts?.[row]
             ?? activeSection.unitsPerFloor
             ?? activeSection.plotsPerRow
             ?? activeSection.villasPerLane
             ?? 1;
-        const parsed = parseAvailableUnitNumbers(activeSection.availableUnitNumbersText, totalUnits);
+        const text = activeSection.availableUnitNumbersTextByRow?.[row]
+            ?? (row === 1 ? activeSection.availableUnitNumbersText : '');
+        const parsed = parseAvailableUnitNumbers(text, totalUnits);
         if (parsed.error) {
             alert(parsed.error);
             return;
@@ -2724,17 +2815,17 @@ function Step3() {
             const targetSec = prev.sections.find(s => s.id === targetSectionId);
             if (!targetSec) return prev;
             const selectedKey = `${targetSectionId}:${key}`;
-            const isRangeBased = RANGE_BASED_SUB_TYPES.has(activeType?.subType);
+            const isAvailabilityBased = AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType);
 
             if (prev.gridMode === 'paint') {
                 if (!prev.activeConfigId) {
                     alert("Please add and select a variant first before assigning units.");
                     return prev;
                 }
-                const columnNumber = Number(key.split('_')[1]);
-                const availableNumbers = new Set((targetSec.availableUnitNumbers || []).map(Number));
-                if (isRangeBased && (
-                    !targetSec.availabilityApplied
+                const [rowNumber, columnNumber] = key.split('_').map(Number);
+                const availableNumbers = new Set(getAvailableUnitNumbersForRow(targetSec, rowNumber).map(Number));
+                if (isAvailabilityBased && (
+                    !isAvailabilityAppliedForRow(targetSec, rowNumber)
                     || !availableNumbers.has(columnNumber)
                 )) return prev;
 
@@ -2745,16 +2836,13 @@ function Step3() {
                     newMap[key] = prev.activeConfigId;
                 }
                 const soldVariantId = targetSec.soldDefaultConfigId || prev.activeConfigId;
-                if (isRangeBased && soldVariantId) {
-                    const rows = targetSec.floors ?? targetSec.rows ?? targetSec.lanes ?? 1;
+                if (isAvailabilityBased && soldVariantId) {
                     const columns = targetSec.unitsPerFloor ?? targetSec.plotsPerRow ?? targetSec.villasPerLane ?? 1;
-                    for (let row = 1; row <= rows; row++) {
-                        const rowColumns = targetSec.rowUnitCounts?.[row] ?? columns;
-                        for (let column = 1; column <= rowColumns; column++) {
-                            const hiddenKey = `${row}_${column}`;
-                            if (!availableNumbers.has(column) && !newMap[hiddenKey]) {
-                                newMap[hiddenKey] = soldVariantId;
-                            }
+                    const rowColumns = targetSec.rowUnitCounts?.[rowNumber] ?? columns;
+                    for (let column = 1; column <= rowColumns; column++) {
+                        const hiddenKey = `${rowNumber}_${column}`;
+                        if (!availableNumbers.has(column) && !newMap[hiddenKey]) {
+                            newMap[hiddenKey] = soldVariantId;
                         }
                     }
                 }
@@ -2765,7 +2853,7 @@ function Step3() {
                         ? {
                             ...sec,
                             unitMap: newMap,
-                            ...(isRangeBased ? { soldDefaultConfigId: sec.soldDefaultConfigId || soldVariantId } : {})
+                            ...(isAvailabilityBased ? { soldDefaultConfigId: sec.soldDefaultConfigId || soldVariantId } : {})
                         }
                         : sec)
                 };
@@ -2791,6 +2879,7 @@ function Step3() {
             }
 
             const shouldApplyAllRanges = RANGE_BASED_SUB_TYPES.has(activeType?.subType);
+            const isAvailabilityBased = AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType);
             const targetSectionIds = shouldApplyAllRanges
                 ? prev.sections.map(sec => sec.id)
                 : [prev.activeSectionId];
@@ -2801,17 +2890,17 @@ function Step3() {
                     if (!targetSectionIds.includes(sec.id)) return sec;
                     const rows = sec.floors ?? sec.rows ?? sec.lanes ?? 1;
                     const cols = sec.unitsPerFloor ?? sec.plotsPerRow ?? sec.villasPerLane ?? 1;
-                    const isRangeBased = RANGE_BASED_SUB_TYPES.has(activeType?.subType);
-                    if (isRangeBased && (!sec.availabilityApplied || !(sec.availableUnitNumbers || []).length)) return sec;
-
-                    const availableNumbers = new Set((sec.availableUnitNumbers || []).map(Number));
-                    const newMap = isRangeBased ? { ...(sec.unitMap || {}) } : {};
+                    const newMap = isAvailabilityBased ? { ...(sec.unitMap || {}) } : {};
                     const soldVariantId = sec.soldDefaultConfigId || prev.activeConfigId;
                     for (let r = 1; r <= rows; r++) {
+                        const availableNumbers = new Set(getAvailableUnitNumbersForRow(sec, r).map(Number));
+                        if (isAvailabilityBased && (
+                            !isAvailabilityAppliedForRow(sec, r) || availableNumbers.size === 0
+                        )) continue;
                         const rowCols = sec.rowUnitCounts?.[r] ?? cols;
                         for (let c = 1; c <= rowCols; c++) {
                             const key = `${r}_${c}`;
-                            if (!isRangeBased || availableNumbers.has(c)) {
+                            if (!isAvailabilityBased || availableNumbers.has(c)) {
                                 newMap[key] = prev.activeConfigId;
                             } else if (soldVariantId && !newMap[key]) {
                                 newMap[key] = soldVariantId;
@@ -2821,7 +2910,7 @@ function Step3() {
                     return {
                         ...sec,
                         unitMap: newMap,
-                        ...(isRangeBased ? { soldDefaultConfigId: sec.soldDefaultConfigId || soldVariantId } : {})
+                        ...(isAvailabilityBased ? { soldDefaultConfigId: sec.soldDefaultConfigId || soldVariantId } : {})
                     };
                 })
             };
@@ -2831,6 +2920,7 @@ function Step3() {
     const handleClearAll = () => {
         handleUpdateBuilder(prev => {
             const shouldApplyAllRanges = RANGE_BASED_SUB_TYPES.has(activeType?.subType);
+            const isAvailabilityBased = AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType);
             const targetSectionIds = shouldApplyAllRanges
                 ? prev.sections.map(sec => sec.id)
                 : [prev.activeSectionId];
@@ -2840,13 +2930,12 @@ function Step3() {
                 selectedUnitKey: shouldApplyAllRanges ? null : prev.selectedUnitKey,
                 sections: prev.sections.map(sec => {
                     if (!targetSectionIds.includes(sec.id)) return sec;
-                    if (!RANGE_BASED_SUB_TYPES.has(activeType?.subType)) return { ...sec, unitMap: {} };
-                    if (!sec.availabilityApplied) return sec;
-                    const availableNumbers = new Set((sec.availableUnitNumbers || []).map(Number));
+                    if (!isAvailabilityBased) return { ...sec, unitMap: {} };
                     const unitMap = { ...(sec.unitMap || {}) };
                     Object.keys(unitMap).forEach(key => {
-                        const column = Number(key.split('_')[1]);
-                        if (availableNumbers.has(column)) delete unitMap[key];
+                        const [row, column] = key.split('_').map(Number);
+                        const availableNumbers = new Set(getAvailableUnitNumbersForRow(sec, row).map(Number));
+                        if (isAvailabilityAppliedForRow(sec, row) && availableNumbers.has(column)) delete unitMap[key];
                     });
                     return { ...sec, unitMap };
                 })
@@ -2908,7 +2997,10 @@ function Step3() {
                     rowUnitCounts: nextRowUnitCounts,
                     unitMap: nextUnitMap,
                     unitOverrides: nextOverrides,
-                    availabilityApplied: RANGE_BASED_SUB_TYPES.has(activeType?.subType) ? false : sec.availabilityApplied,
+                    availabilityApplied: AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType) ? false : sec.availabilityApplied,
+                    availabilityAppliedByRow: AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType)
+                        ? { ...(sec.availabilityAppliedByRow || {}), [rowNumber]: false }
+                        : sec.availabilityAppliedByRow,
                 } : sec)
             };
         });
@@ -3060,18 +3152,36 @@ function Step3() {
     const activeConfig = activeSection?.configs?.find(c => c.id === builderState?.activeConfigId) || activeSection?.configs?.[0];
     const configsList = step3.unitConfigs[activeType?.id] || [];
     const getRowUnitCount = (section, rowNumber) => section?.rowUnitCounts?.[rowNumber] ?? (section?.unitsPerFloor ?? section?.plotsPerRow ?? section?.villasPerLane ?? 1);
+    const activeAvailabilityRow = Math.max(1, Math.min(
+        activeSection?.activeAvailabilityRow || 1,
+        activeSection?.floors ?? activeSection?.rows ?? activeSection?.lanes ?? 1
+    ));
+    const availabilityRowLabel = activeType?.subType === 'plot'
+        ? 'Row'
+        : (activeType?.subType === 'villa' || activeType?.subType === 'rowhouse' ? 'Lane' : 'Floor');
+    const getGridRows = (section) => {
+        const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
+        const rowNumbers = Array.from({ length: rows }, (_, index) => activeType.subType === 'plot' ? index + 1 : rows - index);
+        if (!AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType)) return rowNumbers;
+        return rowNumbers.filter(row => (
+            isAvailabilityAppliedForRow(section, row)
+            && getAvailableUnitNumbersForRow(section, row).length > 0
+        ));
+    };
     const getVisibleUnitColumns = (section, rowNumber) => {
         const columns = Array.from({ length: getRowUnitCount(section, rowNumber) }, (_, index) => index + 1);
-        if (!RANGE_BASED_SUB_TYPES.has(activeType?.subType)) return columns;
-        if (!section?.availabilityApplied || !(section.availableUnitNumbers || []).length) return [];
-        const availableNumbers = new Set((section.availableUnitNumbers || []).map(Number));
+        if (!AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType)) return columns;
+        if (!isAvailabilityAppliedForRow(section, rowNumber)) return [];
+        const availableNumbers = new Set(getAvailableUnitNumbersForRow(section, rowNumber).map(Number));
         return columns.filter(column => availableNumbers.has(column));
     };
     const sectionsForGrid = RANGE_BASED_SUB_TYPES.has(activeType?.subType)
         ? (builderState?.sections || []).filter(section => (
-            section.availabilityApplied && (section.availableUnitNumbers || []).length > 0
+            getGridRows(section).length > 0
         ))
-        : (activeSection ? [activeSection] : []);
+        : AVAILABILITY_BASED_SUB_TYPES.has(activeType?.subType)
+            ? (activeSection && getGridRows(activeSection).length > 0 ? [activeSection] : [])
+            : (activeSection ? [activeSection] : []);
 
     return (
         <View className="gap-6">
@@ -3106,13 +3216,9 @@ function Step3() {
 
             <View className="h-[1px] bg-gray-100 my-1" />
 
-            {/* CSV upload is temporarily disabled; the visual builder is the only mode. */}
+            {/* CSV upload is temporarily disabled. */}
             {activeType && (
                 <View className="gap-4">
-                    <View className="bg-white border border-gray-200 rounded-xl px-4 h-12 justify-center">
-                        <Text className="text-sm font-lato-medium text-black">Visual Builder (Project Engine)</Text>
-                    </View>
-
                     {showBulkUpload ? (
                         <View className="bg-[#4A43EC]/5 p-6 rounded-2xl border border-[#4A43EC]/10 items-center justify-center gap-5">
                             <MaterialIcons name="cloud-upload" size={48} color="#4A43EC" opacity={0.5} />
@@ -3557,20 +3663,48 @@ function Step3() {
                                         )}
                                     </View>
 
-                                    {RANGE_BASED_SUB_TYPES.has(activeType.subType) && (
+                                    {AVAILABILITY_BASED_SUB_TYPES.has(activeType.subType) && (
                                         <>
                                             <View className="bg-white border border-gray-100 rounded-3xl p-5 shadow-sm gap-3">
                                                 <View>
-                                                    <Text className="text-sm font-lato-bold text-black">Available Units in Range {activeSection.name}</Text>
+                                                    <Text className="text-sm font-lato-bold text-black">
+                                                        {RANGE_BASED_SUB_TYPES.has(activeType.subType)
+                                                            ? `Available Units in Range ${activeSection.name}${(activeSection.floors ?? activeSection.rows ?? activeSection.lanes ?? 1) > 1 ? ` · ${availabilityRowLabel} ${activeAvailabilityRow}` : ''}`
+                                                            : `Available Units in ${activeSection.name} · Floor ${activeAvailabilityRow}`}
+                                                    </Text>
                                                     <Text className="text-[11px] text-gray-500 font-lato mt-1">
-                                                        Enter the unit numbers to show in the layout, separated by commas.
+                                                        Enter available unit positions here, separated by commas.
                                                     </Text>
                                                 </View>
+                                                {(activeSection.floors ?? activeSection.rows ?? activeSection.lanes ?? 1) > 1 && (
+                                                    <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+                                                        {Array.from(
+                                                            { length: activeSection.floors ?? activeSection.rows ?? activeSection.lanes ?? 1 },
+                                                            (_, index) => index + 1
+                                                        ).map(row => {
+                                                            const selected = row === activeAvailabilityRow;
+                                                            const applied = isAvailabilityAppliedForRow(activeSection, row)
+                                                                && getAvailableUnitNumbersForRow(activeSection, row).length > 0;
+                                                            return (
+                                                                <TouchableOpacity
+                                                                    key={`availability-floor-${row}`}
+                                                                    onPress={() => handleSetAvailabilityRow(row)}
+                                                                    className={`px-4 py-2 mr-2 rounded-lg border ${selected ? 'bg-[#4A43EC] border-[#4A43EC]' : 'bg-white border-gray-200'}`}
+                                                                >
+                                                                    <Text className={`text-xs font-lato-bold ${selected ? 'text-white' : applied ? 'text-green-700' : 'text-gray-600'}`}>
+                                                                        {availabilityRowLabel} {row}{applied ? ' ✓' : ''}
+                                                                    </Text>
+                                                                </TouchableOpacity>
+                                                            );
+                                                        })}
+                                                    </ScrollView>
+                                                )}
                                                 <View className="bg-white border border-gray-200 rounded-xl px-4 h-12 justify-center">
                                                     <TextInput
                                                         className="text-sm text-gray-800 font-lato-medium"
-                                                        placeholder="e.g. 32, 15, 17"
-                                                        value={activeSection.availableUnitNumbersText || ''}
+                                                        placeholder="e.g. 1, 3, 5"
+                                                        value={activeSection.availableUnitNumbersTextByRow?.[activeAvailabilityRow]
+                                                            ?? (activeAvailabilityRow === 1 ? activeSection.availableUnitNumbersText : '')}
                                                         onChangeText={handleUpdateAvailableUnitNumbersText}
                                                         style={{ paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false }}
                                                     />
@@ -3581,9 +3715,12 @@ function Step3() {
                                                 >
                                                     <Text className="text-white text-xs font-lato-bold">Apply Layout</Text>
                                                 </TouchableOpacity>
-                                                {activeSection.availabilityApplied && (
+                                                {isAvailabilityAppliedForRow(activeSection, activeAvailabilityRow) && (
                                                     <Text className="text-[11px] text-green-700 font-lato-bold">
-                                                        {(activeSection.availableUnitNumbers || []).length} available
+                                                        {getAvailableUnitNumbersForRow(activeSection, activeAvailabilityRow).length} available
+                                                        {RANGE_BASED_SUB_TYPES.has(activeType.subType) && (activeSection.floors ?? activeSection.rows ?? activeSection.lanes ?? 1) === 1
+                                                            ? ''
+                                                            : ` on ${availabilityRowLabel} ${activeAvailabilityRow}`}
                                                     </Text>
                                                 )}
                                             </View>
@@ -3591,7 +3728,7 @@ function Step3() {
                                     )}
 
                                     {/* Grid Mode Switcher & Visual Grid */}
-                                    {(!RANGE_BASED_SUB_TYPES.has(activeType.subType) || sectionsForGrid.length > 0) ? (
+                                    {(!AVAILABILITY_BASED_SUB_TYPES.has(activeType.subType) || sectionsForGrid.length > 0) ? (
                                     <>
                                     <View className="gap-4 mt-2">
                                         <View className="flex-row items-center justify-between z-40">
@@ -3665,8 +3802,7 @@ function Step3() {
 
                                                 <View className={`bg-white border border-gray-100 rounded-3xl ${RANGE_BASED_SUB_TYPES.has(activeType.subType) ? 'p-2' : 'p-6'} shadow-sm gap-4 overflow-hidden`}>
                                                     {sectionsForGrid.map((section) => {
-                                                        const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
-                                                        const rowsArr = Array.from({ length: rows }, (_, i) => activeType.subType === 'plot' ? i + 1 : rows - i);
+                                                        const rowsArr = getGridRows(section);
 
                                                         return (
                                                             <View key={`paint-section-${section.id}`} className="gap-3">
@@ -3684,7 +3820,7 @@ function Step3() {
                                                                                     {activeType.subType === 'plot' ? `ROW ${r}` : (activeType.subType === 'villa' || activeType.subType === 'rowhouse' ? `LANE ${r}` : `FL ${r}`)}
                                                                                 </Text>
                                                                                 <Text className="text-[8px] font-lato-bold text-gray-400 mt-0.5" numberOfLines={1}>
-                                                                                    {section.availabilityApplied ? `${getVisibleUnitColumns(section, r).length} avail` : `${getRowUnitCount(section, r)} units`}
+                                                                                    {isAvailabilityAppliedForRow(section, r) ? `${getVisibleUnitColumns(section, r).length} avail` : `${getRowUnitCount(section, r)} units`}
                                                                                 </Text>
                                                                             </View>
                                                                         )}
@@ -3774,8 +3910,7 @@ function Step3() {
 
                                                 <View className={`bg-white border border-gray-100 rounded-3xl ${RANGE_BASED_SUB_TYPES.has(activeType.subType) ? 'p-2' : 'p-6'} shadow-sm gap-4 overflow-hidden`}>
                                                     {sectionsForGrid.map((section) => {
-                                                        const rows = section.floors ?? section.rows ?? section.lanes ?? 1;
-                                                        const rowsArr = Array.from({ length: rows }, (_, i) => activeType.subType === 'plot' ? i + 1 : rows - i);
+                                                        const rowsArr = getGridRows(section);
 
                                                         return (
                                                             <View key={`edit-section-${section.id}`} className="gap-3">
@@ -3793,7 +3928,6 @@ function Step3() {
                                                                                     {activeType.subType === 'plot' ? `ROW ${r}` : (activeType.subType === 'villa' || activeType.subType === 'rowhouse' ? `LANE ${r}` : `FL ${r}`)}
                                                                                 </Text>
                                                                                 <Text className="text-[8px] font-lato-bold text-gray-400 mt-0.5" numberOfLines={1}>
-                                                                                    {section.availabilityApplied ? `${getVisibleUnitColumns(section, r).length} avail` : `${getRowUnitCount(section, r)} units`}
                                                                                 </Text>
                                                                             </View>
                                                                         )}
