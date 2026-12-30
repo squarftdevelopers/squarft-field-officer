@@ -212,7 +212,7 @@ const projectSlice = createSlice({
                             const override = section.unitOverrides?.[key] || {};
 
                             // Generate default property number based on subtype rules
-                            const displayNum = `${r}${c.toString().padStart(2, '0')}`;
+                            const displayNum = String(c);
                             const rangeLabel = (section.name || '').trim() || 'A';
                             const rangeBasedNumber = `${rangeLabel}-${c}`;
                             const defaultPropertyNumber = (subType === 'plot' || subType === 'villa' || subType === 'rowhouse')
