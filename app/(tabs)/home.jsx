@@ -3,12 +3,15 @@ import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
+    ActivityIndicator,
     Animated,
+    FlatList,
     Image,
     Linking,
     Modal,
     ScrollView,
     Text,
+    TextInput,
     TouchableOpacity,
     useWindowDimensions,
     View,
@@ -19,7 +22,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchDashboard } from "../../store/slices/dashboardSlice";
 import { fetchOfficerProfile } from "../../store/slices/profileSlice";
-import { leadsAPI } from "../../services/api";
+import { directOnboardingAPI, leadsAPI } from "../../services/api";
 import { mapNotificationResponse, notificationApi } from "../../services/notificationApi";
 import { setNotifications } from "../../store/slices/notificationSlice";
 import SuccessNotice from "../../components/SuccessNotice";
@@ -228,6 +231,71 @@ export default function Home() {
     const [refreshing, setRefreshing] = useState(false);
     const [successMessage, setSuccessMessage] = useState("");
     const [addMenuVisible, setAddMenuVisible] = useState(false);
+    const [addMenuView, setAddMenuView] = useState("options"); // "options" | "developers"
+    const [mappedDevelopers, setMappedDevelopers] = useState([]);
+    const [devSearch, setDevSearch] = useState("");
+    const [devLoading, setDevLoading] = useState(false);
+    const [devOpeningId, setDevOpeningId] = useState(null);
+    const [devError, setDevError] = useState("");
+
+    const closeAddMenu = () => {
+        if (devOpeningId) return;
+        setAddMenuVisible(false);
+        setAddMenuView("options");
+        setDevSearch("");
+        setDevError("");
+    };
+
+    const openDeveloperPicker = async () => {
+        setAddMenuView("developers");
+        setDevError("");
+        setDevLoading(true);
+        try {
+            const res = await directOnboardingAPI.getDevelopers();
+            setMappedDevelopers(res?.data || []);
+        } catch (err) {
+            setDevError(err.response?.data?.message || "Failed to load developers.");
+        } finally {
+            setDevLoading(false);
+        }
+    };
+
+    const handleSelectDirectDeveloper = async (developer) => {
+        if (devOpeningId) return;
+        setDevOpeningId(developer.id);
+        setDevError("");
+        try {
+            const res = await directOnboardingAPI.getDeveloperProjects(developer.id);
+            const firstProject = (res?.data || [])[0];
+            if (!firstProject) {
+                setDevError("No uploaded projects found for this developer.");
+                return;
+            }
+            setAddMenuVisible(false);
+            setAddMenuView("options");
+            setDevSearch("");
+            router.push({
+                pathname: "/onboarding/project-form",
+                params: {
+                    mode: "direct",
+                    developerId: developer.id,
+                    sourceProjectId: firstProject.id,
+                },
+            });
+        } catch (err) {
+            setDevError(err.response?.data?.message || "Failed to load developer project details.");
+        } finally {
+            setDevOpeningId(null);
+        }
+    };
+
+    const filteredDevelopers = mappedDevelopers.filter((dev) => {
+        const q = devSearch.trim().toLowerCase();
+        if (!q) return true;
+        return [dev.name, dev.company_name, dev.phone]
+            .filter(Boolean)
+            .some((val) => String(val).toLowerCase().includes(q));
+    });
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
@@ -557,71 +625,192 @@ export default function Home() {
                 visible={addMenuVisible}
                 transparent
                 animationType="fade"
-                onRequestClose={() => setAddMenuVisible(false)}
+                onRequestClose={closeAddMenu}
             >
                 <TouchableOpacity
                     activeOpacity={1}
-                    onPress={() => setAddMenuVisible(false)}
+                    onPress={closeAddMenu}
                     className="flex-1 justify-end bg-black/45"
                 >
                     <TouchableOpacity
                         activeOpacity={1}
                         onPress={() => {}}
                         className="rounded-t-[24px] bg-white px-5 pb-8 pt-5"
+                        style={{ maxHeight: "80%" }}
                     >
                         <View className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#E2E8F0]" />
-                        <View className="flex-row items-center justify-between">
-                            <View>
-                                <Text className="text-[17px] font-lato-bold text-[#0F172A]">What would you like to add?</Text>
-                                <Text className="mt-0.5 text-[12px] text-[#64748B]">Choose a workflow to get started.</Text>
-                            </View>
-                            <TouchableOpacity
-                                onPress={() => setAddMenuVisible(false)}
-                                className="h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F9]"
-                            >
-                                <Ionicons name="close" size={18} color="#475569" />
-                            </TouchableOpacity>
-                        </View>
+                        {addMenuView === "options" ? (
+                            <>
+                                <View className="flex-row items-center justify-between">
+                                    <View>
+                                        <Text className="text-[17px] font-lato-bold text-[#0F172A]">What would you like to add?</Text>
+                                        <Text className="mt-0.5 text-[12px] text-[#64748B]">Choose a workflow to get started.</Text>
+                                    </View>
+                                    <TouchableOpacity
+                                        onPress={closeAddMenu}
+                                        className="h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F9]"
+                                    >
+                                        <Ionicons name="close" size={18} color="#475569" />
+                                    </TouchableOpacity>
+                                </View>
 
-                        <TouchableOpacity
-                            activeOpacity={0.85}
-                            onPress={() => {
-                                setAddMenuVisible(false);
-                                router.push("/new-acquisition");
-                            }}
-                            className="mt-5 flex-row items-center rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4"
-                        >
-                            <View className="h-11 w-11 items-center justify-center rounded-xl bg-[#EEF2FF]">
-                                <Ionicons name="person-add-outline" size={20} color="#4A43EC" />
-                            </View>
-                            <View className="ml-3.5 flex-1">
-                                <Text className="text-[14px] font-lato-bold text-[#0F172A]">Add Acquisition</Text>
-                                <Text className="mt-0.5 text-[11px] leading-4 text-[#64748B]">
-                                    Start the 4-step lead acquisition flow for a new builder or project.
-                                </Text>
-                            </View>
-                            <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-                        </TouchableOpacity>
+                                <TouchableOpacity
+                                    activeOpacity={0.85}
+                                    onPress={() => {
+                                        closeAddMenu();
+                                        router.push("/new-acquisition");
+                                    }}
+                                    className="mt-5 flex-row items-center rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4"
+                                >
+                                    <View className="h-11 w-11 items-center justify-center rounded-xl bg-[#EEF2FF]">
+                                        <Ionicons name="person-add-outline" size={20} color="#4A43EC" />
+                                    </View>
+                                    <View className="ml-3.5 flex-1">
+                                        <Text className="text-[14px] font-lato-bold text-[#0F172A]">Add Acquisition</Text>
+                                        <Text className="mt-0.5 text-[11px] leading-4 text-[#64748B]">
+                                            Start the 4-step lead acquisition flow for a new builder or project.
+                                        </Text>
+                                    </View>
+                                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                                </TouchableOpacity>
 
-                        <TouchableOpacity
-                            activeOpacity={0.85}
-                            onPress={() => {
-                                setAddMenuVisible(false);
-                                router.push("/direct-onboarding");
-                            }}
-                            className="mt-3 flex-row items-center rounded-2xl border border-[#E0E7FF] bg-[#F5F7FF] p-4"
-                        >
-                            <View className="h-11 w-11 items-center justify-center rounded-xl bg-[#4A43EC]">
-                                <Ionicons name="business-outline" size={20} color="#FFFFFF" />
-                            </View>
-                            <View className="ml-3.5 flex-1">
-                                <Text className="text-[14px] font-lato-bold text-[#0F172A]">Direct Onboarding</Text>
-                                <Text className="mt-0.5 text-[11px] leading-4 text-[#64748B]">
-                                    Add a new project under an existing developer and start from Step 2.
-                                </Text>
-                            </View>
-                            <Ionicons name="chevron-forward" size={18} color="#4A43EC" />
-                        </TouchableOpacity>
+                                <TouchableOpacity
+                                    activeOpacity={0.85}
+                                    onPress={openDeveloperPicker}
+                                    className="mt-3 flex-row items-center rounded-2xl border border-[#E0E7FF] bg-[#F5F7FF] p-4"
+                                >
+                                    <View className="h-11 w-11 items-center justify-center rounded-xl bg-[#4A43EC]">
+                                        <Ionicons name="business-outline" size={20} color="#FFFFFF" />
+                                    </View>
+                                    <View className="ml-3.5 flex-1">
+                                        <Text className="text-[14px] font-lato-bold text-[#0F172A]">Direct Onboarding</Text>
+                                        <Text className="mt-0.5 text-[11px] leading-4 text-[#64748B]">
+                                            Pick an existing developer to prefill Step 1 and add a new project.
+                                        </Text>
+                                    </View>
+                                    <Ionicons name="chevron-forward" size={18} color="#4A43EC" />
+                                </TouchableOpacity>
+                            </>
+                        ) : (
+                            <>
+                                <View className="flex-row items-center justify-between">
+                                    <View className="flex-row items-center flex-1 mr-2">
+                                        <TouchableOpacity
+                                            disabled={Boolean(devOpeningId)}
+                                            onPress={() => {
+                                                setAddMenuView("options");
+                                                setDevError("");
+                                                setDevSearch("");
+                                            }}
+                                            className="mr-2.5 h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F9]"
+                                        >
+                                            <Ionicons name="arrow-back" size={17} color="#334155" />
+                                        </TouchableOpacity>
+                                        <View className="flex-1">
+                                            <Text className="text-[16px] font-lato-bold text-[#0F172A]">Select Developer</Text>
+                                            <Text className="mt-0.5 text-[11px] text-[#64748B]">
+                                                Step 1 will be prefilled from their 1st project.
+                                            </Text>
+                                        </View>
+                                    </View>
+                                    <TouchableOpacity
+                                        disabled={Boolean(devOpeningId)}
+                                        onPress={closeAddMenu}
+                                        className="h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F9]"
+                                    >
+                                        <Ionicons name="close" size={18} color="#475569" />
+                                    </TouchableOpacity>
+                                </View>
+
+                                <View className="mt-4 h-11 flex-row items-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3">
+                                    <Ionicons name="search-outline" size={17} color="#64748B" />
+                                    <TextInput
+                                        value={devSearch}
+                                        onChangeText={setDevSearch}
+                                        placeholder="Search developer name, company or phone"
+                                        placeholderTextColor="#94A3B8"
+                                        className="ml-2 flex-1 text-[13px] text-[#0F172A]"
+                                        autoCapitalize="none"
+                                        autoCorrect={false}
+                                    />
+                                    {devSearch ? (
+                                        <TouchableOpacity onPress={() => setDevSearch("")}>
+                                            <Ionicons name="close-circle" size={17} color="#94A3B8" />
+                                        </TouchableOpacity>
+                                    ) : null}
+                                </View>
+
+                                {devError ? (
+                                    <View className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2">
+                                        <Text className="text-[11px] font-lato-medium text-red-700">{devError}</Text>
+                                    </View>
+                                ) : null}
+
+                                {devLoading ? (
+                                    <View className="items-center justify-center py-10">
+                                        <ActivityIndicator size="large" color="#4A43EC" />
+                                        <Text className="mt-2.5 text-[12px] text-[#64748B]">Loading developers...</Text>
+                                    </View>
+                                ) : filteredDevelopers.length === 0 ? (
+                                    <View className="items-center justify-center py-10 px-4">
+                                        <Ionicons name="business-outline" size={30} color="#CBD5E1" />
+                                        <Text className="mt-2.5 text-center text-[13px] font-lato-bold text-[#475569]">
+                                            No existing developers found
+                                        </Text>
+                                        <Text className="mt-1 text-center text-[11px] text-[#64748B]">
+                                            Only developers mapped to you with at least one uploaded project appear here.
+                                        </Text>
+                                    </View>
+                                ) : (
+                                    <FlatList
+                                        data={filteredDevelopers}
+                                        keyExtractor={(item) => String(item.id)}
+                                        className="mt-3"
+                                        style={{ maxHeight: 340 }}
+                                        showsVerticalScrollIndicator={false}
+                                        keyboardShouldPersistTaps="handled"
+                                        contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
+                                        renderItem={({ item }) => {
+                                            const opening = devOpeningId === item.id;
+                                            return (
+                                                <TouchableOpacity
+                                                    activeOpacity={0.85}
+                                                    disabled={Boolean(devOpeningId)}
+                                                    onPress={() => handleSelectDirectDeveloper(item)}
+                                                    className="flex-row items-center rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-3"
+                                                >
+                                                    <View className="mr-3 flex-1">
+                                                        <Text className="text-[13px] font-lato-bold text-[#0F172A]" numberOfLines={1}>
+                                                            {item.company_name || item.name || "Developer"}
+                                                        </Text>
+                                                        {item.company_name && item.name ? (
+                                                            <Text className="mt-0.5 text-[11px] text-[#475569]" numberOfLines={1}>
+                                                                {item.name}
+                                                            </Text>
+                                                        ) : null}
+                                                        {item.phone ? (
+                                                            <Text className="mt-0.5 text-[10px] text-[#64748B]">{item.phone}</Text>
+                                                        ) : null}
+                                                    </View>
+                                                    {opening ? (
+                                                        <ActivityIndicator size="small" color="#4A43EC" />
+                                                    ) : (
+                                                        <View className="flex-row items-center">
+                                                            <View className="mr-2 rounded-full bg-[#EEF2FF] px-2 py-0.5">
+                                                                <Text className="text-[10px] font-lato-bold text-[#4A43EC]">
+                                                                    {item.project_count} {item.project_count === 1 ? "project" : "projects"}
+                                                                </Text>
+                                                            </View>
+                                                            <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                                                        </View>
+                                                    )}
+                                                </TouchableOpacity>
+                                            );
+                                        }}
+                                    />
+                                )}
+                            </>
+                        )}
                     </TouchableOpacity>
                 </TouchableOpacity>
             </Modal>

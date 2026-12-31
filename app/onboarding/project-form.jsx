@@ -47,7 +47,7 @@ import {
 } from "../../store/slices/projectSlice";
 import { completeProjectOnboarding, saveProjectOnboardingDraft, selectProjectById } from "../../store/slices/projectsSlice";
 import { addNotification } from "../../store/slices/notificationSlice";
-import { projectFormApi, leadsAPI } from "../../services/api";
+import { directOnboardingAPI, projectFormApi, leadsAPI } from "../../services/api";
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
@@ -324,13 +324,14 @@ const shouldUseProjectFormApi = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL);
 
 export default function AddProject() {
     const dispatch = useDispatch();
-    const { projectId: routeProjectId, id: routeId, directProjectId, mode: routeMode } = useLocalSearchParams();
+    const { projectId: routeProjectId, id: routeId, directProjectId, developerId: routeDeveloperId, sourceProjectId: routeSourceProjectId, mode: routeMode } = useLocalSearchParams();
     const { currentStep, furthestStep = currentStep, step1, step2, step3, step4, step5, step6 } = useSelector((state) => state.project);
     const projectId = useSelector((state) => state.project.projectId);
     const leadProjectId = routeProjectId || routeId;
-    const isRouteDirect = routeMode === 'direct' || Boolean(directProjectId);
+    const isRouteDirect = routeMode === 'direct' || Boolean(directProjectId) || Boolean(routeDeveloperId);
     const [isDirectOnboarding, setIsDirectOnboarding] = useState(isRouteDirect);
-    const minStep = isDirectOnboarding ? 2 : 1;
+    const [directSourceProjectId, setDirectSourceProjectId] = useState(routeSourceProjectId ? String(routeSourceProjectId) : null);
+    const minStep = 1;
     const existingProject = useSelector((state) => selectProjectById(state, leadProjectId));
     const scrollRef = useRef(null);
     const [step1Errors, setStep1Errors] = useState({});
@@ -375,7 +376,49 @@ export default function AddProject() {
             resumeDraft(String(directProjectId), { forceDirect: true });
             return;
         }
+        if (routeMode === 'direct' && routeDeveloperId) {
+            setIsDirectOnboarding(true);
+            directOnboardingAPI.getDeveloperProjects(String(routeDeveloperId))
+                .then((res) => {
+                    const list = res?.data || [];
+                    const source = (routeSourceProjectId
+                        ? list.find((p) => String(p.id) === String(routeSourceProjectId))
+                        : null) || list[0];
+                    if (source) {
+                        setDirectSourceProjectId(source.id);
+                        dispatch(updateStep1({
+                            projectName: "",
+                            location: source.location || "",
+                            city: source.city || "",
+                            state: source.state || "",
+                            pincode: source.pincode || "",
+                            latitude: source.latitude ?? null,
+                            longitude: source.longitude ?? null,
+                            salesOfficerName: source.sales_officer_name || "",
+                            salesOfficerContact: String(source.sales_officer_contact || "").replace(/^\+91/, ""),
+                            responsiblePersonName: source.responsible_person_name || "",
+                            responsiblePersonContact: String(source.responsible_person_contact || "").replace(/^\+91/, ""),
+                            responsibleUserId: source.responsible_person_id || null,
+                            contactPersonName: source.contact_person || "",
+                            contactPersonContact: String(source.contact_number || "").replace(/^\+91/, ""),
+                            builderUserId: source.developer_id || String(routeDeveloperId),
+                            otherNumber: source.other_number || "",
+                        }));
+                    } else {
+                        setStep1Errors({ api: "No existing project found to prefill from this developer." });
+                    }
+                    dispatch(setStep(1));
+                    setDraftReady(true);
+                })
+                .catch((err) => {
+                    setStep1Errors({ api: err.response?.data?.message || "Failed to load developer project details." });
+                    dispatch(setStep(1));
+                    setDraftReady(true);
+                });
+            return;
+        }
         setIsDirectOnboarding(false);
+        setDirectSourceProjectId(null);
         if (existingProject?.onboardingDraft?.form) {
             dispatch(bulkUploadProject(existingProject.onboardingDraft.form));
             dispatch(setStep(existingProject.onboardingDraft.currentStep || 2));
@@ -550,7 +593,7 @@ export default function AddProject() {
             // Do NOT pre-set projectId — createDraft will assign it
             setDraftReady(true);
         }
-    }, [dispatch, leadProjectId, directProjectId]);
+    }, [dispatch, leadProjectId, directProjectId, routeMode, routeDeveloperId, routeSourceProjectId]);
 
     const validateStep1Fields = (values) => {
         const errors = {};
@@ -1052,20 +1095,19 @@ export default function AddProject() {
                 }));
             }
 
-            const rawResumeAt = resumeData.resume_at_step || (directMode ? 2 : 1);
-            const resumeAt = directMode
-                ? Math.max(2, Math.min(rawResumeAt, 6))
-                : Math.min(rawResumeAt, 6);
+            const rawResumeAt = resumeData.resume_at_step || 1;
+            const resumeAt = Math.max(1, Math.min(rawResumeAt, 6));
+            if (resumeData.direct_source_project_id) {
+                setDirectSourceProjectId(resumeData.direct_source_project_id);
+            }
             setTimeout(() => dispatch(setStep(resumeAt)), 100);
 
         } catch (e) {
             console.warn("Resume API failed, cannot restore project data", e);
             if (forceDirect) {
                 setStep1Errors({ api: e.response?.data?.message || "Failed to load direct onboarding draft." });
-                dispatch(setStep(2));
-            } else {
-                dispatch(setStep(1));
             }
+            dispatch(setStep(1));
         }
         setDraftReady(true);
     };
@@ -1210,6 +1252,9 @@ export default function AddProject() {
                         responsible_user_id: step1.responsibleUserId,
                     // Link to builder lead if form was opened from a lead
                     lead_id: leadProjectId || undefined,
+                    // Mark as direct onboarding when opened via existing developer
+                    onboarding_source: isDirectOnboarding ? 'direct_onboarding' : undefined,
+                    direct_source_project_id: isDirectOnboarding ? (directSourceProjectId || undefined) : undefined,
                 });
                 dispatch(setProjectId(res.data.data.project_id));
                 await finishStep(2, res.data.data.project_id);
@@ -1834,35 +1879,28 @@ export default function AddProject() {
                         {/* Step Indicator */}
                         <View className="flex-row justify-between items-start mt-8">
                             {steps.map((step) => {
-                                const stepLocked = isDirectOnboarding && step.id === 1;
-                                const stepDisabled = stepLocked || isSubmitting || step.id > furthestStep || step.id === currentStep;
+                                const stepDisabled = isSubmitting || step.id > furthestStep || step.id === currentStep;
                                 return (
                                     <TouchableOpacity
                                         key={step.id}
                                         accessibilityRole="button"
-                                        accessibilityLabel={stepLocked ? `${step.title} (locked)` : `Go to ${step.title}`}
+                                        accessibilityLabel={`Go to ${step.title}`}
                                         accessibilityState={{ selected: currentStep === step.id, disabled: stepDisabled }}
                                         disabled={stepDisabled}
                                         onPress={() => handleStepNavigation(step.id)}
                                         className="items-center"
-                                        style={{ width: (width - 40) / 6, opacity: stepLocked ? 0.45 : 1 }}
+                                        style={{ width: (width - 40) / 6 }}
                                     >
                                         <View
                                             className={`w-7 h-7 rounded-full items-center justify-center mb-1.5 ${
                                                 currentStep === step.id
                                                     ? 'bg-white'
-                                                    : stepLocked
-                                                        ? 'bg-white/15 border border-white/30'
-                                                        : 'bg-transparent border border-white/40'
+                                                    : 'bg-transparent border border-white/40'
                                             }`}
                                         >
-                                            {stepLocked ? (
-                                                <Ionicons name="lock-closed" size={12} color="rgba(255,255,255,0.85)" />
-                                            ) : (
-                                                <Text className={`text-xs font-lato-bold ${currentStep === step.id ? 'text-[#4A43EC]' : 'text-white/60'}`}>
-                                                    {step.id}
-                                                </Text>
-                                            )}
+                                            <Text className={`text-xs font-lato-bold ${currentStep === step.id ? 'text-[#4A43EC]' : 'text-white/60'}`}>
+                                                {step.id}
+                                            </Text>
                                         </View>
                                         <Text className={`text-[8px] text-center font-lato-medium ${currentStep === step.id ? 'text-white' : 'text-white/60'}`} numberOfLines={1}>
                                             {step.title}
@@ -1909,15 +1947,15 @@ export default function AddProject() {
                                         <Ionicons name="business-outline" size={16} color="#4A43EC" />
                                         <View className="ml-2.5 flex-1">
                                             <Text className="text-[11px] font-lato-bold text-[#3730A3]" numberOfLines={1}>
-                                                {step1.projectName || "Direct Onboarding Project"}
+                                                Direct Onboarding · Existing Developer
                                             </Text>
-                                            <Text className="text-[10px] text-[#4F46E5]" numberOfLines={1}>
-                                                Step 1 skipped — linked to existing developer account
+                                            <Text className="text-[10px] text-[#4F46E5]" numberOfLines={2}>
+                                                Prefilled from the developer’s 1st project. Enter the new project name and update anything as needed.
                                             </Text>
                                         </View>
                                     </View>
                                 )}
-                                {currentStep === 1 && !isDirectOnboarding && <Step1 errors={step1Errors} setErrors={setStep1Errors} />}
+                                {currentStep === 1 && <Step1 errors={step1Errors} setErrors={setStep1Errors} />}
                                 {currentStep === 2 && <Step2 />}
                                 {currentStep === 3 && <Step3 />}
                                 {currentStep === 4 && <Step4 />}

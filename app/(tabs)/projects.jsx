@@ -380,7 +380,7 @@ export default function Projects() {
                             </View>
                             <Text className="mt-3 text-[14px] font-lato-bold text-[#0F172A]">No direct onboarded projects yet</Text>
                             <Text className="mt-1 text-center text-[12px] text-[#64748B]">
-                                Tap the + button on Home and choose Direct Onboarding to add a project under an existing developer.
+                                Tap the + button on Home, choose Direct Onboarding, and select a developer.
                             </Text>
                         </View>
                     ) : (
@@ -388,7 +388,7 @@ export default function Projects() {
                             const statusStyle = getOnboardingStatusStyle(project);
                             const completedStep = Math.max(1, Math.min(6, Number(project.last_completed_step || 1)));
                             const progressPct = Math.round((completedStep / 6) * 100);
-                            const resumeStep = Math.max(2, Math.min(6, Number(project.last_active_step || completedStep + 1)));
+                            const resumeStep = Math.max(1, Math.min(6, Number(project.last_active_step || completedStep + 1)));
                             const developerLabel = project.developer_company_name || project.developer_name || "Existing developer";
 
                             return (
