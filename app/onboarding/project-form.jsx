@@ -324,10 +324,13 @@ const shouldUseProjectFormApi = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL);
 
 export default function AddProject() {
     const dispatch = useDispatch();
-    const { projectId: routeProjectId, id: routeId } = useLocalSearchParams();
+    const { projectId: routeProjectId, id: routeId, directProjectId, mode: routeMode } = useLocalSearchParams();
     const { currentStep, furthestStep = currentStep, step1, step2, step3, step4, step5, step6 } = useSelector((state) => state.project);
     const projectId = useSelector((state) => state.project.projectId);
     const leadProjectId = routeProjectId || routeId;
+    const isRouteDirect = routeMode === 'direct' || Boolean(directProjectId);
+    const [isDirectOnboarding, setIsDirectOnboarding] = useState(isRouteDirect);
+    const minStep = isDirectOnboarding ? 2 : 1;
     const existingProject = useSelector((state) => selectProjectById(state, leadProjectId));
     const scrollRef = useRef(null);
     const [step1Errors, setStep1Errors] = useState({});
@@ -367,6 +370,12 @@ export default function AddProject() {
     useEffect(() => {
         setDraftReady(false);
         dispatch(resetForm());
+        if (directProjectId) {
+            setIsDirectOnboarding(true);
+            resumeDraft(String(directProjectId), { forceDirect: true });
+            return;
+        }
+        setIsDirectOnboarding(false);
         if (existingProject?.onboardingDraft?.form) {
             dispatch(bulkUploadProject(existingProject.onboardingDraft.form));
             dispatch(setStep(existingProject.onboardingDraft.currentStep || 2));
@@ -541,7 +550,7 @@ export default function AddProject() {
             // Do NOT pre-set projectId — createDraft will assign it
             setDraftReady(true);
         }
-    }, [dispatch, leadProjectId]);
+    }, [dispatch, leadProjectId, directProjectId]);
 
     const validateStep1Fields = (values) => {
         const errors = {};
@@ -632,15 +641,20 @@ export default function AddProject() {
         return n ? [n.uri] : [];
     };
 
-    const resumeDraft = async (projectIdToResume) => {
+    const resumeDraft = async (projectIdToResume, options = {}) => {
+        const forceDirect = Boolean(options?.forceDirect);
         dispatch(resetForm());
         dispatch(setProjectId(projectIdToResume));
         setDraftsVisible(false);
+        if (forceDirect) setIsDirectOnboarding(true);
 
         try {
             const res = await projectFormApi.getProjectFormResume(projectIdToResume);
             const resumeData = res.data?.data;
             if (!resumeData) throw new Error("Empty resume data");
+
+            const directMode = forceDirect || resumeData.onboarding_source === 'direct_onboarding';
+            setIsDirectOnboarding(directMode);
 
             const s1 = resumeData.step1 || {};
             const s2 = resumeData.step2 || {};
@@ -1038,12 +1052,20 @@ export default function AddProject() {
                 }));
             }
 
-            const resumeAt = resumeData.resume_at_step || 1;
-            setTimeout(() => dispatch(setStep(Math.min(resumeAt, 6))), 100);
+            const rawResumeAt = resumeData.resume_at_step || (directMode ? 2 : 1);
+            const resumeAt = directMode
+                ? Math.max(2, Math.min(rawResumeAt, 6))
+                : Math.min(rawResumeAt, 6);
+            setTimeout(() => dispatch(setStep(resumeAt)), 100);
 
         } catch (e) {
             console.warn("Resume API failed, cannot restore project data", e);
-            dispatch(setStep(1));
+            if (forceDirect) {
+                setStep1Errors({ api: e.response?.data?.message || "Failed to load direct onboarding draft." });
+                dispatch(setStep(2));
+            } else {
+                dispatch(setStep(1));
+            }
         }
         setDraftReady(true);
     };
@@ -1734,7 +1756,7 @@ export default function AddProject() {
     };
 
     const handleStepNavigation = (target) => {
-        if (isSubmitting || target < 1 || target > furthestStep || target === currentStep) return;
+        if (isSubmitting || target < minStep || target > furthestStep || target === currentStep) return;
         Keyboard.dismiss();
         setStep1Errors({});
         dispatch(setStep(target));
@@ -1742,21 +1764,21 @@ export default function AddProject() {
 
     const handleBack = () => {
         if (isSubmitting) return;
-        if (currentStep > 1) handleStepNavigation(currentStep - 1);
+        if (currentStep > minStep) handleStepNavigation(currentStep - 1);
         else router.back();
     };
 
     useFocusEffect(useCallback(() => {
         const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
             if (isSubmitting) return true;
-            if (currentStep <= 1) return false;
+            if (currentStep <= minStep) return false;
             Keyboard.dismiss();
             setStep1Errors({});
             dispatch(setStep(currentStep - 1));
             return true;
         });
         return () => subscription.remove();
-    }, [currentStep, dispatch, isSubmitting]));
+    }, [currentStep, dispatch, isSubmitting, minStep]));
 
     return (
         <>
@@ -1811,23 +1833,43 @@ export default function AddProject() {
 
                         {/* Step Indicator */}
                         <View className="flex-row justify-between items-start mt-8">
-                            {steps.map((step) => (
-                                <TouchableOpacity key={step.id} accessibilityRole="button" accessibilityLabel={`Go to ${step.title}`} accessibilityState={{ selected: currentStep === step.id, disabled: isSubmitting || step.id > furthestStep || step.id === currentStep }} disabled={isSubmitting || step.id > furthestStep || step.id === currentStep} onPress={() => handleStepNavigation(step.id)} className="items-center" style={{ width: (width - 40) / 6 }}>
-                                    <View
-                                        className={`w-7 h-7 rounded-full items-center justify-center mb-1.5 ${currentStep === step.id ? 'bg-white' : 'bg-transparent border border-white/40'
-                                            }`}
+                            {steps.map((step) => {
+                                const stepLocked = isDirectOnboarding && step.id === 1;
+                                const stepDisabled = stepLocked || isSubmitting || step.id > furthestStep || step.id === currentStep;
+                                return (
+                                    <TouchableOpacity
+                                        key={step.id}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={stepLocked ? `${step.title} (locked)` : `Go to ${step.title}`}
+                                        accessibilityState={{ selected: currentStep === step.id, disabled: stepDisabled }}
+                                        disabled={stepDisabled}
+                                        onPress={() => handleStepNavigation(step.id)}
+                                        className="items-center"
+                                        style={{ width: (width - 40) / 6, opacity: stepLocked ? 0.45 : 1 }}
                                     >
-                                        <Text className={`text-xs font-lato-bold ${currentStep === step.id ? 'text-[#4A43EC]' : 'text-white/60'
-                                            }`}>
-                                            {step.id}
+                                        <View
+                                            className={`w-7 h-7 rounded-full items-center justify-center mb-1.5 ${
+                                                currentStep === step.id
+                                                    ? 'bg-white'
+                                                    : stepLocked
+                                                        ? 'bg-white/15 border border-white/30'
+                                                        : 'bg-transparent border border-white/40'
+                                            }`}
+                                        >
+                                            {stepLocked ? (
+                                                <Ionicons name="lock-closed" size={12} color="rgba(255,255,255,0.85)" />
+                                            ) : (
+                                                <Text className={`text-xs font-lato-bold ${currentStep === step.id ? 'text-[#4A43EC]' : 'text-white/60'}`}>
+                                                    {step.id}
+                                                </Text>
+                                            )}
+                                        </View>
+                                        <Text className={`text-[8px] text-center font-lato-medium ${currentStep === step.id ? 'text-white' : 'text-white/60'}`} numberOfLines={1}>
+                                            {step.title}
                                         </Text>
-                                    </View>
-                                    <Text className={`text-[8px] text-center font-lato-medium ${currentStep === step.id ? 'text-white' : 'text-white/60'
-                                        }`} numberOfLines={1}>
-                                        {step.title}
-                                    </Text>
-                                </TouchableOpacity>
-                            ))}
+                                    </TouchableOpacity>
+                                );
+                            })}
                         </View>
                     </View>
 
@@ -1855,7 +1897,27 @@ export default function AddProject() {
                             nestedScrollEnabled={Platform.OS === "android"}
                         >
                             <View>
-                                {currentStep === 1 && <Step1 errors={step1Errors} setErrors={setStep1Errors} />}
+                                {!draftReady && isDirectOnboarding ? (
+                                    <View className="items-center justify-center py-20">
+                                        <ActivityIndicator size="large" color="#4A43EC" />
+                                        <Text className="mt-3 text-xs font-lato-medium text-gray-500">Loading project draft...</Text>
+                                    </View>
+                                ) : (
+                                <>
+                                {isDirectOnboarding && (
+                                    <View className="mb-4 flex-row items-center rounded-xl border border-[#E0E7FF] bg-[#EEF2FF] px-3 py-2.5">
+                                        <Ionicons name="business-outline" size={16} color="#4A43EC" />
+                                        <View className="ml-2.5 flex-1">
+                                            <Text className="text-[11px] font-lato-bold text-[#3730A3]" numberOfLines={1}>
+                                                {step1.projectName || "Direct Onboarding Project"}
+                                            </Text>
+                                            <Text className="text-[10px] text-[#4F46E5]" numberOfLines={1}>
+                                                Step 1 skipped — linked to existing developer account
+                                            </Text>
+                                        </View>
+                                    </View>
+                                )}
+                                {currentStep === 1 && !isDirectOnboarding && <Step1 errors={step1Errors} setErrors={setStep1Errors} />}
                                 {currentStep === 2 && <Step2 />}
                                 {currentStep === 3 && <Step3 />}
                                 {currentStep === 4 && <Step4 />}
@@ -1878,6 +1940,8 @@ export default function AddProject() {
                                         <Text className="text-[11px] text-red-500 mt-2 text-center">{step1Errors.api}</Text>
                                     )}
                                 </View>
+                                </>
+                                )}
                             </View>
                         </KeyboardAwareScrollView>
                     </View>

@@ -6,6 +6,7 @@ import {
     Animated,
     Image,
     Linking,
+    Modal,
     ScrollView,
     Text,
     TouchableOpacity,
@@ -226,6 +227,7 @@ export default function Home() {
 
     const [refreshing, setRefreshing] = useState(false);
     const [successMessage, setSuccessMessage] = useState("");
+    const [addMenuVisible, setAddMenuVisible] = useState(false);
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
@@ -374,7 +376,7 @@ export default function Home() {
 
                     <TouchableOpacity
                         activeOpacity={0.8}
-                        onPress={() => router.push('/new-acquisition')}
+                        onPress={() => setAddMenuVisible(true)}
                         className="h-[44px] w-[44px] items-center justify-center rounded-[8px] bg-white"
                     >
                         <Ionicons name="add" size={27} color="#4A43EC" />
@@ -550,6 +552,79 @@ export default function Home() {
                     )}
                 </ScrollView>
             </View>
+
+            <Modal
+                visible={addMenuVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setAddMenuVisible(false)}
+            >
+                <TouchableOpacity
+                    activeOpacity={1}
+                    onPress={() => setAddMenuVisible(false)}
+                    className="flex-1 justify-end bg-black/45"
+                >
+                    <TouchableOpacity
+                        activeOpacity={1}
+                        onPress={() => {}}
+                        className="rounded-t-[24px] bg-white px-5 pb-8 pt-5"
+                    >
+                        <View className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#E2E8F0]" />
+                        <View className="flex-row items-center justify-between">
+                            <View>
+                                <Text className="text-[17px] font-lato-bold text-[#0F172A]">What would you like to add?</Text>
+                                <Text className="mt-0.5 text-[12px] text-[#64748B]">Choose a workflow to get started.</Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setAddMenuVisible(false)}
+                                className="h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F9]"
+                            >
+                                <Ionicons name="close" size={18} color="#475569" />
+                            </TouchableOpacity>
+                        </View>
+
+                        <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => {
+                                setAddMenuVisible(false);
+                                router.push("/new-acquisition");
+                            }}
+                            className="mt-5 flex-row items-center rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4"
+                        >
+                            <View className="h-11 w-11 items-center justify-center rounded-xl bg-[#EEF2FF]">
+                                <Ionicons name="person-add-outline" size={20} color="#4A43EC" />
+                            </View>
+                            <View className="ml-3.5 flex-1">
+                                <Text className="text-[14px] font-lato-bold text-[#0F172A]">Add Acquisition</Text>
+                                <Text className="mt-0.5 text-[11px] leading-4 text-[#64748B]">
+                                    Start the 4-step lead acquisition flow for a new builder or project.
+                                </Text>
+                            </View>
+                            <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => {
+                                setAddMenuVisible(false);
+                                router.push("/direct-onboarding");
+                            }}
+                            className="mt-3 flex-row items-center rounded-2xl border border-[#E0E7FF] bg-[#F5F7FF] p-4"
+                        >
+                            <View className="h-11 w-11 items-center justify-center rounded-xl bg-[#4A43EC]">
+                                <Ionicons name="business-outline" size={20} color="#FFFFFF" />
+                            </View>
+                            <View className="ml-3.5 flex-1">
+                                <Text className="text-[14px] font-lato-bold text-[#0F172A]">Direct Onboarding</Text>
+                                <Text className="mt-0.5 text-[11px] leading-4 text-[#64748B]">
+                                    Add a new project under an existing developer and start from Step 2.
+                                </Text>
+                            </View>
+                            <Ionicons name="chevron-forward" size={18} color="#4A43EC" />
+                        </TouchableOpacity>
+                    </TouchableOpacity>
+                </TouchableOpacity>
+            </Modal>
 
         </View>
     );

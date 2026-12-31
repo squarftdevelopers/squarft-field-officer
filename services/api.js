@@ -430,4 +430,29 @@ export const projectRequestsAPI = {
   },
 };
 
+export const directOnboardingAPI = {
+  getDevelopers: async () => {
+    const { data } = await api.get('/api/v1/field-officer/developers');
+    return data;
+  },
+  getDeveloperProjects: async (developerId) => {
+    const { data } = await api.get(`/api/v1/field-officer/developers/${developerId}/projects`);
+    return data;
+  },
+  createDraft: async ({ developerId, sourceProjectId, name }) => {
+    const { data } = await api.post('/api/v1/field-officer/developers/direct-onboarding', {
+      developerId,
+      sourceProjectId,
+      name,
+    });
+    return data;
+  },
+  listProjects: async ({ search } = {}) => {
+    const params = {};
+    if (search) params.search = search;
+    const { data } = await api.get('/api/v1/field-officer/developers/direct-onboarding', { params });
+    return data;
+  },
+};
+
 export default api;
