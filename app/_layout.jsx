@@ -1,3 +1,4 @@
+import SessionRestore from "../components/SessionRestore";
 import { useNotificationResponse } from "../services/useNotificationResponse";
 import { restoreTracking, stopTracking } from '../services/liveLocation';
 import { Stack, usePathname, useRouter } from "expo-router";
@@ -12,8 +13,9 @@ import { Alert, AppState, BackHandler, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "../global.css";
 import { store } from '../store/store';
-import AnimatedSplashScreen from '../components/AnimatedSplashScreen';
-import AppUpdateChecker from "../components/AppUpdateChecker";
+import * as Updates from "expo-updates";
+import AppLoadingScreen from "../components/AppLoadingScreen";
+import { KycAccessGate } from "../components/KycAccessGate";
 import {
     useFonts,
     Lato_400Regular,
@@ -28,7 +30,7 @@ import { resolveNotificationRoute } from "../services/notificationNavigation";
 import { notificationApi, mapNotificationResponse } from "../services/notificationApi";
 import { setNotifications } from "../store/slices/notificationSlice";
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(console.warn);
 
 function AndroidExitGuard() {
     const router = useRouter();
@@ -102,19 +104,18 @@ function NotificationBadgeSync() {
 }
 
 export default function AuthLayout() {
-    const [showAnimatedSplash, setShowAnimatedSplash] = useState(true);
+    const canCheckForUpdates = !__DEV__
+        && ["android", "ios"].includes(Platform.OS)
+        && Updates.isEnabled;
+    const [otaCheckFinished, setOtaCheckFinished] = useState(!canCheckForUpdates);
+    const [otaUpdateStatus, setOtaUpdateStatus] = useState(canCheckForUpdates ? "checking" : null);
+    const [fontLoadTimedOut, setFontLoadTimedOut] = useState(false);
     const [fontsLoaded, fontError] = useFonts({
         Lato_400Regular,
         Lato_700Bold,
         Lato_300Light,
         Lato_900Black,
     });
-
-    useEffect(() => {
-        if (!fontsLoaded && !fontError) return undefined;
-        const timer = setTimeout(() => SplashScreen.hideAsync(), 180);
-        return () => clearTimeout(timer);
-    }, [fontsLoaded, fontError]);
 
     useEffect(() => {
         restoreAuthToken().then((token) => {
@@ -124,7 +125,69 @@ export default function AuthLayout() {
         });
     }, []);
 
-    if (!fontsLoaded && !fontError) return null;
+    useEffect(() => {
+        if (!canCheckForUpdates) return undefined;
+
+        let isMounted = true;
+        const checkAndApplyUpdate = async () => {
+            try {
+                const update = await Updates.checkForUpdateAsync();
+                if (!isMounted) return;
+                if (!update.isAvailable) {
+                    setOtaUpdateStatus(null);
+                    setOtaCheckFinished(true);
+                    return;
+                }
+
+                setOtaUpdateStatus("downloading");
+                const result = await Updates.fetchUpdateAsync();
+                if (!isMounted) return;
+                if (!result.isNew && !result.isRollBackToEmbedded) {
+                    setOtaUpdateStatus(null);
+                    setOtaCheckFinished(true);
+                    return;
+                }
+
+                setOtaUpdateStatus("applying");
+                await Updates.reloadAsync();
+                if (isMounted) {
+                    setOtaUpdateStatus(null);
+                    setOtaCheckFinished(true);
+                }
+            } catch (error) {
+                console.warn("OTA update check/apply failed; continuing with the installed update:", error);
+                if (isMounted) {
+                    setOtaUpdateStatus(null);
+                    setOtaCheckFinished(true);
+                }
+            }
+        };
+
+        void checkAndApplyUpdate();
+        return () => {
+            isMounted = false;
+        };
+    }, [canCheckForUpdates]);
+
+    useEffect(() => {
+        if (fontsLoaded || fontError) return undefined;
+
+        const timeout = setTimeout(() => {
+            setFontLoadTimedOut(true);
+        }, 3000);
+
+        return () => clearTimeout(timeout);
+    }, [fontsLoaded, fontError]);
+
+    useEffect(() => {
+        SplashScreen.hideAsync().catch((error) => {
+            console.warn("SplashScreen.hideAsync error:", error);
+        });
+    }, []);
+
+    if ((!fontsLoaded && !fontError && !fontLoadTimedOut) || !otaCheckFinished) {
+        return <AppLoadingScreen updateStatus={otaUpdateStatus} />;
+    }
 
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
@@ -132,25 +195,24 @@ export default function AuthLayout() {
                 <SafeAreaProvider>
                     <StatusBar style="dark" />
                     <BottomSheetModalProvider>
+                        <SessionRestore />
                         <AndroidExitGuard />
                         <NotificationBadgeSync />
                         <NotificationTapHandler />
                         <LocationTrackingSync />
-                        <Stack>
-                            <Stack.Screen name="index" options={{ headerShown: false }} />
-                            {/* Onboarding */}
-                            <Stack.Screen name="(auth)" options={{ headerShown: false, animation: "none" }} />
-                            {/* Main */}
-                            <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: "none" }} />
-                            <Stack.Screen name="(screens)" options={{ headerShown: false, animation: "none" }} />
-                            <Stack.Screen name="projects/[id]" options={{ headerShown: false }} />
-                            <Stack.Screen name="projects/navigate" options={{ headerShown: false }} />
-                            <Stack.Screen name="new-acquisition" options={{ headerShown: false }} />
-                        </Stack>
-                        <AppUpdateChecker enabled={!showAnimatedSplash} />
-                        {showAnimatedSplash && (
-                            <AnimatedSplashScreen onFinish={() => setShowAnimatedSplash(false)} />
-                        )}
+                        <KycAccessGate>
+                            <Stack>
+                                <Stack.Screen name="index" options={{ headerShown: false }} />
+                                {/* Onboarding */}
+                                <Stack.Screen name="(auth)" options={{ headerShown: false, animation: "none" }} />
+                                {/* Main */}
+                                <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: "none" }} />
+                                <Stack.Screen name="(screens)" options={{ headerShown: false, animation: "none" }} />
+                                <Stack.Screen name="projects/[id]" options={{ headerShown: false }} />
+                                <Stack.Screen name="projects/navigate" options={{ headerShown: false }} />
+                                <Stack.Screen name="new-acquisition" options={{ headerShown: false }} />
+                            </Stack>
+                        </KycAccessGate>
                     </BottomSheetModalProvider>
                 </SafeAreaProvider>
             </Provider>

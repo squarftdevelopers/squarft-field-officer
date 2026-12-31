@@ -1,10 +1,10 @@
+import { useKycAccess } from "../../components/KycAccessGate";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, Tabs } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { Animated, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
-import KycModal from "../../components/KycModal";
 
 const TAB_COLOR = "#4A43EC";
 const MUTED_TAB_COLOR = "#94A3B8";
@@ -20,8 +20,8 @@ const icons = {
 function TabIcon({ name, focused }) {
     const [activeIcon, inactiveIcon] = icons[name];
     const iconName = focused ? activeIcon : inactiveIcon;
-    const scale = useRef(new Animated.Value(focused ? 1 : 0.94)).current;
-    const translateY = useRef(new Animated.Value(focused ? -2 : 0)).current;
+    const [scale] = useState(() => new Animated.Value(focused ? 1 : 0.94));
+    const [translateY] = useState(() => new Animated.Value(focused ? -2 : 0));
 
     useEffect(() => {
         if (focused) {
@@ -59,9 +59,11 @@ export default function TabsLayout() {
     const iosBottomPadding = Platform.OS === "ios" ? Math.max(insets.bottom - 8, 6) : 8;
     const androidBottomPadding = Math.max(insets.bottom, 8);
 
+    const { approved } = useKycAccess();
     if (authChecked && !isLoggedIn) {
         return <Redirect href="/(auth)/login" />;
     }
+    if (!approved) return null;
 
     return (
         <>
@@ -152,7 +154,6 @@ export default function TabsLayout() {
             <Tabs.Screen name="discount" options={{ href: null }} />
             <Tabs.Screen name="settings" options={{ href: null }} />
         </Tabs>
-        <KycModal />
         </>
     );
 }

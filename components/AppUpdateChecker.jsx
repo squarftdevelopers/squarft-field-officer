@@ -78,7 +78,7 @@ export default function AppUpdateChecker({ enabled }) {
             transparent
             animationType="fade"
             statusBarTranslucent
-            onRequestClose={() => setVisible(false)}
+            onRequestClose={() => {}}
         >
             <View style={styles.overlay}>
                 <View style={styles.card}>
@@ -98,13 +98,6 @@ export default function AppUpdateChecker({ enabled }) {
                         {openingStore
                             ? <ActivityIndicator size="small" color="#FFFFFF" />
                             : <Text style={styles.updateButtonText}>Update Now</Text>}
-                    </Pressable>
-                    <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setVisible(false)}
-                        style={styles.laterButton}
-                    >
-                        <Text style={styles.laterButtonText}>Maybe Later</Text>
                     </Pressable>
                 </View>
             </View>
@@ -160,19 +153,6 @@ const styles = StyleSheet.create({
     },
     updateButtonText: {
         color: "#FFFFFF",
-        fontSize: 14,
-        fontWeight: "700",
-    },
-    laterButton: {
-        minHeight: 44,
-        alignItems: "center",
-        justifyContent: "center",
-        marginTop: 8,
-        paddingHorizontal: 16,
-        borderRadius: 12,
-    },
-    laterButtonText: {
-        color: "#697083",
         fontSize: 14,
         fontWeight: "700",
     },
