@@ -636,7 +636,7 @@ export default function Home() {
                         activeOpacity={1}
                         onPress={() => {}}
                         className="rounded-t-[24px] bg-white px-5 pb-8 pt-5"
-                        style={{ maxHeight: "80%" }}
+                        style={addMenuView === "developers" ? { height: "85%" } : { maxHeight: "80%" }}
                     >
                         <View className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#E2E8F0]" />
                         {addMenuView === "options" ? (
@@ -765,8 +765,7 @@ export default function Home() {
                                     <FlatList
                                         data={filteredDevelopers}
                                         keyExtractor={(item) => String(item.id)}
-                                        className="mt-3"
-                                        style={{ maxHeight: 340 }}
+                                        className="mt-3 flex-1"
                                         showsVerticalScrollIndicator={false}
                                         keyboardShouldPersistTaps="handled"
                                         contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
