@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "owner": "squarft-team",
     "ios": {
-      "icon": "./assets/icons/app-icon.png",
+      "icon": "./assets/icons/app-icon-ios.png",
       "supportsTablet": true,
       "bundleIdentifier": "com.squarft.fieldofficer",
       "infoPlist": {
@@ -19,6 +19,7 @@
     "android": {
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/icons/adaptive-icon.png",
         "backgroundColor": "#E6F4FE"
       },
       "softwareKeyboardLayoutMode": "resize",
@@ -57,7 +58,7 @@
       [
         "expo-notifications",
         {
-          "color": "#EF4444",
+          "color": "#4A43EC",
           "defaultChannel": "field-alerts",
           "icon": "./assets/icons/notification-icon.png"
         }
