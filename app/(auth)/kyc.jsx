@@ -4,6 +4,7 @@ import { RefreshControl,
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -128,6 +129,26 @@ export default function KycScreen() {
   const token = useSelector(state => state.auth.isLoggedIn);
   const kyc = result?.data;
   const hasCachedKyc = Boolean(isRequired && result && !result.failed);
+  const formScroll = useRef(null);
+  const focusedField = useRef(null);
+  const fieldOffsets = useRef({});
+  const revealField = useCallback(() => {
+    const y = fieldOffsets.current[focusedField.current];
+    if (y != null) formScroll.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+  }, []);
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', revealField);
+    return () => subscription.remove();
+  }, [revealField]);
+
+  const focusField = (name) => {
+    focusedField.current = name;
+    if (Keyboard.isVisible()) revealField();
+  };
+  const blurField = (name) => {
+    if (focusedField.current === name) focusedField.current = null;
+  };
+
   const submittingRef = useRef(false);
   const [remoteKyc, setRemoteKyc] = useState(kyc || null);
   const [status, setStatus] = useState(normalizeKycStatus(kyc));
@@ -494,100 +515,105 @@ export default function KycScreen() {
     <SafeAreaView onLayout={markKycRouteReady} style={styles.screen} edges={['top']}>
       <StatusBar barStyle="light-content" />
       <View style={styles.sheet}>
-        <KycSheetHero
-          title={isRejected ? 'KYC Rejected' : 'Please Complete Your KYC'}
-          description={isRejected
-            ? (rejectionReason
-              ? `Reason: ${rejectionReason}. Please update and re-submit your documents.`
-              : 'Your documents did not meet the requirements. Please re-upload valid documents.')
-            : 'Complete your KYC to start uploading your property and reach potential buyers.'}
-          rejected={isRejected}
-        />
-
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
-          <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#4A43EC"]} tintColor="#4A43EC" />} alwaysBounceVertical
-            contentContainerStyle={styles.content}
+        <KeyboardAvoidingView behavior="padding" style={styles.flex}>
+          <ScrollView
+            ref={formScroll}
+            style={styles.flex}
+            onLayout={revealField}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#4A43EC"]} tintColor="#4A43EC" />}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
           >
-            <UploadBox
-              disabled={submitting}
-              label="Profile Photo / Selfie"
-              value={profilePhoto}
-              existingUrl={remoteKyc?.profile_photo_url}
-              icon="camera-outline"
-              useCamera
-              onPress={pickSelfie}
-              onRemove={() => setProfilePhoto(null)}
-              onPreview={setPreviewImage}
-            />
-            <UploadBox
-              disabled={submitting}
-              label="Aadhaar Front"
-              value={aadharFront}
-              existingUrl={remoteKyc?.aadhar_front_url}
-              icon="cloud-upload-outline"
-              onPress={() => pickIdentityImage(setAadharFront)}
-              onRemove={() => setAadharFront(null)}
-              onPreview={setPreviewImage}
-            />
-            <UploadBox
-              disabled={submitting}
-              label="Aadhaar Back"
-              value={aadharBack}
-              existingUrl={remoteKyc?.aadhar_back_url}
-              icon="cloud-upload-outline"
-              onPress={() => pickIdentityImage(setAadharBack)}
-              onRemove={() => setAadharBack(null)}
-              onPreview={setPreviewImage}
-            />
-            <UploadBox
-              disabled={submitting}
-              label="PAN Card"
-              value={panCard}
-              existingUrl={remoteKyc?.pan_card_url}
-              icon="card-account-details-outline"
-              onPress={() => pickIdentityImage(setPanCard)}
-              onRemove={() => setPanCard(null)}
-              onPreview={setPreviewImage}
+            <KycSheetHero
+              title={isRejected ? 'KYC Rejected' : 'Please Complete Your KYC'}
+              description={isRejected
+                ? (rejectionReason
+                  ? `Reason: ${rejectionReason}. Please update and re-submit your documents.`
+                  : 'Your documents did not meet the requirements. Please re-upload valid documents.')
+                : 'Complete your KYC to start uploading your property and reach potential buyers.'}
+              rejected={isRejected}
             />
 
-            <View style={styles.inputGroup}>
+            <View style={styles.content}>
+              <UploadBox
+                disabled={submitting}
+                label="Profile Photo / Selfie"
+                value={profilePhoto}
+                existingUrl={remoteKyc?.profile_photo_url}
+                icon="camera-outline"
+                useCamera
+                onPress={pickSelfie}
+                onRemove={() => setProfilePhoto(null)}
+                onPreview={setPreviewImage}
+              />
+              <UploadBox
+                disabled={submitting}
+                label="Aadhaar Front"
+                value={aadharFront}
+                existingUrl={remoteKyc?.aadhar_front_url}
+                icon="cloud-upload-outline"
+                onPress={() => pickIdentityImage(setAadharFront)}
+                onRemove={() => setAadharFront(null)}
+                onPreview={setPreviewImage}
+              />
+              <UploadBox
+                disabled={submitting}
+                label="Aadhaar Back"
+                value={aadharBack}
+                existingUrl={remoteKyc?.aadhar_back_url}
+                icon="cloud-upload-outline"
+                onPress={() => pickIdentityImage(setAadharBack)}
+                onRemove={() => setAadharBack(null)}
+                onPreview={setPreviewImage}
+              />
+              <UploadBox
+                disabled={submitting}
+                label="PAN Card"
+                value={panCard}
+                existingUrl={remoteKyc?.pan_card_url}
+                icon="card-account-details-outline"
+                onPress={() => pickIdentityImage(setPanCard)}
+                onRemove={() => setPanCard(null)}
+                onPreview={setPreviewImage}
+              />
+            </View>
+            <View style={styles.inputGroup} onLayout={event => { fieldOffsets.current.aadhar = event.nativeEvent.layout.y; }}>
               <Text style={styles.label}>Aadhaar Number</Text>
-              <TextInput value={aadharNumber} editable={!submitting}
+              <TextInput onFocus={() => focusField('aadhar')} onBlur={() => blurField('aadhar')} value={aadharNumber} editable={!submitting}
                 onChangeText={(value) => setAadharNumber(value.replace(/\D/g, '').slice(0, 12))}
                 keyboardType="number-pad" maxLength={12} underlineColorAndroid="transparent"
                 placeholder="Enter 12-digit Aadhaar number" placeholderTextColor="#9CA3AF" style={styles.input} />
             </View>
-            <View style={styles.inputGroup}>
+            <View style={styles.inputGroup} onLayout={event => { fieldOffsets.current.pan = event.nativeEvent.layout.y; }}>
               <Text style={styles.label}>PAN Number</Text>
-              <TextInput value={panNumber} editable={!submitting}
+              <TextInput onFocus={() => focusField('pan')} onBlur={() => blurField('pan')} value={panNumber} editable={!submitting}
                 onChangeText={(value) => setPanNumber(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
                 autoCapitalize="characters" maxLength={10} underlineColorAndroid="transparent"
                 placeholder="ABCDE1234F" placeholderTextColor="#9CA3AF" style={styles.input} />
             </View>
+            <View style={[styles.submitFooter, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+              <Pressable
+                onPress={handleSubmit}
+                disabled={submitting}
+                style={[styles.submitButton, submitting && styles.disabledButton]}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitText}>{isRejected ? 'Re-submit Documents' : 'Submit Documents'}</Text>
+                )}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={handleBack}
+                disabled={submitting}
+                style={styles.logoutButton}
+              >
+                <Text style={styles.logoutText}>Log out</Text>
+              </Pressable>
+            </View>
           </ScrollView>
-          <View style={[styles.submitFooter, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-            <Pressable
-              onPress={handleSubmit}
-              disabled={submitting}
-              style={[styles.submitButton, submitting && styles.disabledButton]}
-            >
-              {submitting ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.submitText}>{isRejected ? 'Re-submit Documents' : 'Submit Documents'}</Text>
-              )}
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={handleBack}
-              disabled={submitting}
-              style={styles.logoutButton}
-            >
-              <Text style={styles.logoutText}>Log out</Text>
-            </Pressable>
-          </View>
         </KeyboardAvoidingView>
       </View>
       <ImageLightbox
@@ -700,7 +726,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: { color: '#111827', fontSize: 17, fontWeight: '700' },
-  content: { paddingHorizontal: 22, paddingTop: 18, paddingBottom: 20 },
+  content: { paddingHorizontal: 22, paddingTop: 18 },
   subtitle: { color: '#6B7280', fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 24 },
   rejectedBanner: {
     backgroundColor: '#FEE2E2',
@@ -773,7 +799,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(17, 24, 39, 0.72)',
   },
   previewHintText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
-  inputGroup: { marginBottom: 20 },
+  inputGroup: { marginHorizontal: 22, marginBottom: 20 },
   input: {
     borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 14,
     paddingHorizontal: 14, paddingVertical: Platform.OS === 'ios' ? 18 : 11,

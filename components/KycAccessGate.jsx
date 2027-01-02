@@ -71,7 +71,7 @@ export function KycAccessGate({ children }) {
     return (
         <KycAccess.Provider value={{ approved, required, result: checked ? result : null, readKyc, recordKyc, setReady }}>
             {children}
-            {checking && <AppLoadingScreen style={[StyleSheet.absoluteFillObject, { zIndex: 10000, elevation: 10000 }]} />}
+            {checking && <AppLoadingScreen style={[StyleSheet.absoluteFill, { zIndex: 10000, elevation: 10000 }]} />}
             <AppUpdateChecker enabled={!checking && !onKyc} />
         </KycAccess.Provider>
     );
